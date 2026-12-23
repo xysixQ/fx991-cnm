@@ -1,0 +1,18 @@
+package com.casioemu.emu
+
+object EmuNative {
+    init {
+        System.loadLibrary("c++_shared")
+        System.loadLibrary("casioemu")
+    }
+
+    external fun create(modelPath: String): Long
+    external fun destroy(handle: Long)
+    external fun getSize(handle: Long): IntArray
+    external fun step(handle: Long, elapsedMs: Int)
+    external fun render(handle: Long, bitmap: android.graphics.Bitmap)
+    external fun touchPress(handle: Long, x: Int, y: Int)
+    external fun touchRelease(handle: Long)
+    external fun touchUpdate(handle: Long, coords: IntArray, count: Int)
+    external fun setPaused(handle: Long, paused: Boolean)
+}

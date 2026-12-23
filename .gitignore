@@ -1,0 +1,12 @@
+android-sdk/
+tools/
+.gradle/
+build/
+.cxx/
+.manual-build/
+local.properties
+*.so
+*.dll
+*.exe
+*.apk
+*.log

@@ -11,8 +11,8 @@ local.properties
 *.apk
 *.log
 
-# Test screenshots and scripts (temporary)
-_*
+# Test screenshots and scripts (temporary, 只忽略根目录)
+/_*
 ui*.xml
 screenshot*.png
 screen_current.png
@@ -29,5 +29,7 @@ s_*.png
 v*.png
 fx-999*.png
 glasstop.png
-rom.bin
-rom_*.bin
+# 只忽略根目录的临时 rom 副本，子目录（机型资源）的 rom.bin 必须提交
+/rom.bin
+/rom_*.bin
+/CASIO-999-CNCW-*.exe

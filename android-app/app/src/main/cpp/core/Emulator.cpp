@@ -77,7 +77,7 @@ namespace casioemu
 	void Emulator::CompositeFrame()
 	{
 		for (int i = 0; i < fb_width * fb_height; ++i)
-			framebuffer[i] = 0xFFFFFFFFu;
+			framebuffer[i] = 0x00000000u;
 
 		for (int ty = 0; ty < fb_height; ++ty)
 		{

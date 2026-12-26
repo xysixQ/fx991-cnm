@@ -26,4 +26,8 @@
     <include
         android:id="@+id/rowModel"
         layout="@layout/settings_row" />
+
+    <include
+        android:id="@+id/rowLcdBg"
+        layout="@layout/settings_row" />
 </LinearLayout>

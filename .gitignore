@@ -10,3 +10,24 @@ local.properties
 *.exe
 *.apk
 *.log
+
+# Test screenshots and scripts (temporary)
+_*
+ui*.xml
+screenshot*.png
+screen_current.png
+shot_*.png
+cur_*.png
+real_*.png
+crop_*.png
+numpad_zoom.png
+glass*.png
+grid*.png
+strip*.png
+statusbar_*.png
+s_*.png
+v*.png
+fx-999*.png
+glasstop.png
+rom.bin
+rom_*.bin

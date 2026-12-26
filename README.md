@@ -1,6 +1,6 @@
 # fx991-cnm
 
-Android 平台的 Casio 科学计算器模拟器，支持 **fx-991CN X** 与 **fx-991CN CW** 两款机型。
+Android 平台的 Casio 科学计算器模拟器，支持 **fx-991CN X**、**fx-991CN CW** 与 **fx-999CN CW** 三款机型。
 
 本项目由桌面端 [CasioEmuNeo](https://github.com/Kei-Tharp/CasioEmuNeo) 逆向移植而来，将其基于 SDL 的仿真核心剥离并迁移至 Android NDK，Kotlin 层通过 JNI 桥接驱动原生 View 渲染。
 
@@ -26,7 +26,7 @@ Android 平台的 Casio 科学计算器模拟器，支持 **fx-991CN X** 与 **f
 
 ## 功能
 
-- fx-991CN X / fx-991CN CW 双型号切换，可设为默认
+- fx-991CN X / fx-991CN CW / fx-999CN CW 多型号切换，可设为默认
 - 多点触控同步，无幽灵锁键
 - 长按按键自动重复（固件原生 repeat）
 - 退后台状态冻结，重进不重置
@@ -57,9 +57,10 @@ gradle :app:assembleDebug
 │   └── app/src/main/
 │       ├── cpp/              NDK 仿真核心 + JNI 桥接
 │       ├── java/com/casioemu/emu/   Kotlin UI
-│       └── assets/models/     fx991cnx / fx991cncw 固件
+│       └── assets/models/     fx991cnx / fx991cncw / fx999cncw 固件
 ├── fx991cnx/                 fx-991CN X 反汇编与型号文件
 ├── fx991cncw/                fx-991CN CW 反汇编与型号文件
+├── fx999cncw/                fx-999CN CW 反汇编与型号文件
 ├── shots/                    开发截图
 └── CHANGELOG.md               开发修改日志
 ```

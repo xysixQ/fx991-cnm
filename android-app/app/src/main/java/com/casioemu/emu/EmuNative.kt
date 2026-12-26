@@ -9,10 +9,14 @@ object EmuNative {
     external fun create(modelPath: String): Long
     external fun destroy(handle: Long)
     external fun getSize(handle: Long): IntArray
+    external fun getLcdSize(handle: Long): IntArray?
+    external fun getLcdRect(handle: Long): IntArray?
     external fun step(handle: Long, elapsedMs: Int)
     external fun render(handle: Long, bitmap: android.graphics.Bitmap)
+    external fun renderLcd(handle: Long, bitmap: android.graphics.Bitmap)
     external fun touchPress(handle: Long, x: Int, y: Int)
     external fun touchRelease(handle: Long)
     external fun touchUpdate(handle: Long, coords: IntArray, count: Int)
     external fun setPaused(handle: Long, paused: Boolean)
+    external fun setLcdBackground(handle: Long, transparent: Boolean)
 }

@@ -162,6 +162,9 @@ namespace casioemu
 		static const SpriteBitmap sprite_bitmap[];
 		std::vector<SpriteInfo> sprite_info;
 		ColourInfo ink_colour;
+		float pixel_scale = 1.0f;
+		int lcd_rect[4] = {0, 0, 0, 0};
+		std::vector<uint8_t> lcd_tex;
 
 		/**
 		 * Similar to MMURegion::DefaultRead, but takes the pointer to the Screen
@@ -313,6 +316,28 @@ namespace casioemu
 		ink_colour = emulator.GetModelInfo("ink_colour");
 		require_frame = true;
 
+		lua_geti(emulator.lua_state, LUA_REGISTRYINDEX, emulator.lua_model_ref);
+	if (lua_getfield(emulator.lua_state, -1, "rsd_pixel_scale") == LUA_TNUMBER)
+		pixel_scale = (float)lua_tonumber(emulator.lua_state, -1);
+	lua_pop(emulator.lua_state, 1);
+	if (lua_getfield(emulator.lua_state, -1, "rsd_lcd_rect") == LUA_TTABLE)
+	{
+		for (int i = 1; i <= 4; ++i)
+		{
+			lua_rawgeti(emulator.lua_state, -1, i);
+			lcd_rect[i - 1] = (int)lua_tointeger(emulator.lua_state, -1);
+			lua_pop(emulator.lua_state, 1);
+		}
+	}
+	lua_pop(emulator.lua_state, 1);
+
+	for (int i = 0; i < 4; ++i)
+		emulator.lcd_rect[i] = lcd_rect[i];
+	if (lcd_rect[2] > 0) {
+		emulator.lcd_bitmap_w = ROW_SIZE_DISP * 8;
+		emulator.lcd_bitmap_h = N_ROW;
+	}
+
 		screen_buffer = new uint8_t[(N_ROW + 1) * ROW_SIZE];
 
 		region_buffer.Setup(0xF800, (N_ROW + 1) * ROW_SIZE, "Screen/Buffer", this, [](MMURegion *region, size_t offset) {
@@ -430,40 +455,86 @@ namespace casioemu
 			static constexpr auto SPR_PIXEL = Sprite::SPR_PIXEL;
 			SpriteInfo dot;
 			dot.src = sprite_info[SPR_PIXEL].src;
-			if (emulator.hardware_id == HW_CLASSWIZ_II) {
-				for (int iy = 0; iy != N_ROW; ++iy)
+
+			if (emulator.hardware_id == HW_CLASSWIZ_II && lcd_rect[2] > 0) {
+			const int tex_w = ROW_SIZE_DISP * 8;
+			const int tex_h = N_ROW;
+			if ((int)emulator.lcd_bitmap.size() != tex_w * tex_h)
+				emulator.lcd_bitmap.assign((size_t)tex_w * tex_h, 0);
+			emulator.lcd_bitmap_w = tex_w;
+			emulator.lcd_bitmap_h = tex_h;
+			for (int i = 0; i < 4; ++i)
+				emulator.lcd_rect[i] = lcd_rect[i];
+			uint32_t *lcd = emulator.lcd_bitmap.data();
+		bool dots_all_off = clear_dots && emulator.chipset.IsStopped();
+		for (int iy = 0; iy != tex_h; ++iy)
+		{
+			for (int ix = 0; ix != ROW_SIZE_DISP; ++ix)
+			{
+				uint8_t byte = clear_dots ? (uint8_t)0 : screen_buffer[iy * ROW_SIZE + OFFSET + ix];
+				int base = iy * tex_w + ix * 8;
+				for (int b = 0; b < 8; ++b)
 				{
-					dot.dest.x = sprite_info[SPR_PIXEL].dest.x;
-					dot.dest.y = sprite_info[SPR_PIXEL].dest.y + iy * sprite_info[SPR_PIXEL].src.h;
-					for (int ix = 0; ix != ROW_SIZE_DISP; ++ix)
-					{
-						for (uint8_t mask = 0x80; mask; mask >>= 1, dot.dest.x += sprite_info[SPR_PIXEL].src.w)
-						{
-							int ink_alpha = ink_alpha_off;
-							if (!clear_dots && screen_buffer[iy * ROW_SIZE + OFFSET + ix] & mask)
-								ink_alpha += (ink_alpha_on - ink_alpha_off) * 3 / 10;
-							if (!clear_dots && screen_buffer1[iy * ROW_SIZE + OFFSET + ix] & mask)
-								ink_alpha += (ink_alpha_on - ink_alpha_off) * 7 / 10;
-							BlitSprite(dot, ink_colour, ink_alpha, src_img, src_stride, src_rows, dst, dst_stride, dst_stride, dst_h);
-						}
+					bool on = (byte & (0x80 >> b)) != 0;
+				uint32_t px;
+				if (on) {
+					px = ((uint32_t)ink_alpha_on << 24)
+						| ((uint32_t)ink_colour.b << 16)
+						| ((uint32_t)ink_colour.g << 8)
+						| (uint32_t)ink_colour.r;
+				} else {
+				px = dots_all_off
+					? 0x00000000u
+					: (emulator.lcd_bg_transparent ? 0xFFF5E4D6u : 0xFFE8ECDFu);
+			}
+					lcd[base + b] = px;
 					}
 				}
 			}
-			else {
-				for (int iy = 0; iy != N_ROW; ++iy)
+		}
+		else if (emulator.hardware_id == HW_CLASSWIZ_II && pixel_scale != 1.0f) {
+			int dest_x0 = sprite_info[SPR_PIXEL].dest.x;
+			int dest_y0 = sprite_info[SPR_PIXEL].dest.y;
+			float step_x = sprite_info[SPR_PIXEL].src.w * pixel_scale;
+			float step_y = sprite_info[SPR_PIXEL].src.h * pixel_scale;
+			for (int iy = 0; iy != N_ROW; ++iy)
 				{
-					dot.dest.x = sprite_info[SPR_PIXEL].dest.x;
-					dot.dest.y = sprite_info[SPR_PIXEL].dest.y + iy * sprite_info[SPR_PIXEL].src.h;
+					int y0 = (int)roundf(iy * step_y);
+					int y1 = (int)roundf((iy + 1) * step_y);
+					dot.src.h = y1 - y0;
+					dot.dest.y = dest_y0 + y0;
+					float x_accum = 0.0f;
 					for (int ix = 0; ix != ROW_SIZE_DISP; ++ix)
 					{
-						for (uint8_t mask = 0x80; mask; mask >>= 1, dot.dest.x += sprite_info[SPR_PIXEL].src.w)
+						for (uint8_t mask = 0x80; mask; mask >>= 1)
 						{
+							int x0 = (int)roundf(x_accum);
+							x_accum += step_x;
+							int x1 = (int)roundf(x_accum);
+							dot.src.w = x1 - x0;
+							dot.dest.x = dest_x0 + x0;
 							int ink_alpha = (!clear_dots && screen_buffer[iy * ROW_SIZE + OFFSET + ix] & mask) ? ink_alpha_on : ink_alpha_off;
 							BlitSprite(dot, ink_colour, ink_alpha, src_img, src_stride, src_rows, dst, dst_stride, dst_stride, dst_h);
 						}
 					}
 				}
+		}
+			else {
+			int off_alpha = emulator.lcd_bg_transparent ? ink_alpha_off : 0;
+			for (int iy = 0; iy != N_ROW; ++iy)
+			{
+				dot.dest.x = sprite_info[SPR_PIXEL].dest.x;
+				dot.dest.y = sprite_info[SPR_PIXEL].dest.y + iy * sprite_info[SPR_PIXEL].src.h;
+				for (int ix = 0; ix != ROW_SIZE_DISP; ++ix)
+				{
+					for (uint8_t mask = 0x80; mask; mask >>= 1, dot.dest.x += sprite_info[SPR_PIXEL].src.w)
+				{
+					int ink_alpha = (!clear_dots && screen_buffer[iy * ROW_SIZE + OFFSET + ix] & mask) ? ink_alpha_on : off_alpha;
+					BlitSprite(dot, ink_colour, ink_alpha, src_img, src_stride, src_rows, dst, dst_stride, dst_stride, dst_h);
+				}
+				}
 			}
+		}
 		}
 	}
 

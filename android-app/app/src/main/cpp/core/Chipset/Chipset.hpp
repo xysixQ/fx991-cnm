@@ -93,6 +93,7 @@ namespace casioemu
 		bool GetInterruptPendingSFR(size_t index);
 
 		bool GetRunningState();
+		bool IsStopped() { return run_mode == RM_STOP; }
 
 		void Tick();
 		bool GetRequireFrame();

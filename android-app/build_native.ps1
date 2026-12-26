@@ -1,12 +1,12 @@
 $ErrorActionPreference = "Continue"
 
-$NDK = "C:/Users/xysixQ/Desktop/casioemu/android-sdk/ndk/27.2.12479018"
+$NDK = "e:/casioemu/android-sdk/ndk/27.2.12479018"
 $TOOL = "$NDK/toolchains/llvm/prebuilt/windows-x86_64"
 $CXX = "$TOOL/bin/clang++.exe"
 $CC = "$TOOL/bin/clang.exe"
-$SRC = "C:/Users/xysixQ/Desktop/casioemu/android-app/app/src/main/cpp"
-$BUILD = "C:/Users/xysixQ/Desktop/casioemu/android-app/app/.manual-build"
-$OUT = "C:/Users/xysixQ/Desktop/casioemu/android-app/app/src/main/jniLibs/arm64-v8a"
+$SRC = "e:/casioemu/android-app/app/src/main/cpp"
+$BUILD = "e:/casioemu/android-app/app/.manual-build"
+$OUT = "e:/casioemu/android-app/app/src/main/jniLibs/arm64-v8a"
 
 $TARGET = "--target=aarch64-linux-android24"
 $includeFlags = @("-I$SRC", "-I$SRC/core", "-I$SRC/third_party/lua/include")

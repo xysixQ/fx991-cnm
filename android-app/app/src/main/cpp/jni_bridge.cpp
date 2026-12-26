@@ -94,6 +94,58 @@ Java_com_casioemu_emu_EmuNative_render(JNIEnv *env, jclass, jlong handle, jobjec
 }
 
 JNIEXPORT void JNICALL
+Java_com_casioemu_emu_EmuNative_renderLcd(JNIEnv *env, jclass, jlong handle, jobject bitmap)
+{
+	Emulator *emu = get_emu(handle);
+	if (!emu || !bitmap)
+		return;
+	if (emu->lcd_bitmap_w <= 0 || emu->lcd_bitmap_h <= 0)
+		return;
+	if (emu->lcd_bitmap.empty())
+		return;
+
+	AndroidBitmapInfo info;
+	if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS)
+		return;
+	if (info.width != (uint32_t)emu->lcd_bitmap_w || info.height != (uint32_t)emu->lcd_bitmap_h)
+		return;
+
+	void *pixels = nullptr;
+	if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS)
+		return;
+	const uint8_t *src = reinterpret_cast<const uint8_t *>(emu->lcd_bitmap.data());
+	uint8_t *dst = reinterpret_cast<uint8_t *>(pixels);
+	uint32_t src_stride = (uint32_t)emu->lcd_bitmap_w * 4;
+	for (uint32_t y = 0; y < (uint32_t)emu->lcd_bitmap_h; ++y)
+		memcpy(dst + y * info.stride, src + y * src_stride, src_stride);
+	AndroidBitmap_unlockPixels(env, bitmap);
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_casioemu_emu_EmuNative_getLcdSize(JNIEnv *env, jclass, jlong handle)
+{
+	Emulator *emu = get_emu(handle);
+	if (!emu)
+		return nullptr;
+	jintArray arr = env->NewIntArray(2);
+	jint data[2] = { emu->lcd_bitmap_w, emu->lcd_bitmap_h };
+	env->SetIntArrayRegion(arr, 0, 2, data);
+	return arr;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_casioemu_emu_EmuNative_getLcdRect(JNIEnv *env, jclass, jlong handle)
+{
+	Emulator *emu = get_emu(handle);
+	if (!emu)
+		return nullptr;
+	jintArray arr = env->NewIntArray(4);
+	jint data[4] = { emu->lcd_rect[0], emu->lcd_rect[1], emu->lcd_rect[2], emu->lcd_rect[3] };
+	env->SetIntArrayRegion(arr, 0, 4, data);
+	return arr;
+}
+
+JNIEXPORT void JNICALL
 Java_com_casioemu_emu_EmuNative_touchPress(JNIEnv *, jclass, jlong handle, jint x, jint y)
 {
 	Emulator *emu = get_emu(handle);
@@ -134,6 +186,16 @@ Java_com_casioemu_emu_EmuNative_setPaused(JNIEnv *, jclass, jlong handle, jboole
 	if (!emu)
 		return;
 	emu->SetPaused(paused == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_casioemu_emu_EmuNative_setLcdBackground(JNIEnv *, jclass, jlong handle, jboolean transparent)
+{
+	Emulator *emu = get_emu(handle);
+	if (!emu)
+		return;
+	emu->lcd_bg_transparent = (transparent == JNI_TRUE);
+	emu->CompositeFrame();
 }
 
 }

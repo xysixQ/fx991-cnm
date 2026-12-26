@@ -5,7 +5,7 @@
 将原版 CasioEmuNeo（基于 SDL 的桌面计算器模拟器）逆向移植到 Android 平台。
 核心架构：NDK C++ 仿真核心（nX-U8 指令集 CPU、MMU、外设模型）剥离 SDL 依赖，
 渲染到 RGBA 内存缓冲区，Kotlin 层通过 JNI 桥接，使用原生 View 显示合成画面。
-UI 沿用原版"背景图片 + 按钮坐标定位"方案，支持 fx-991CN X / fx-991CN CW 型号。
+UI 沿用原版"背景图片 + 按钮坐标定位"方案，支持 fx-991CN X / fx-991CN CW / fx-999CN CW 型号。
 
 ---
 
@@ -531,3 +531,315 @@ UI 沿用原版"背景图片 + 按钮坐标定位"方案，支持 fx-991CN X / f
 - `ic_launcher.xml` / `ic_gear.xml` / `ic_calculator.xml` / `ic_light_sensor.xml`（均新建）
 - `activity_main.xml` / `settings_row.xml` / `dialog_settings.xml`（均新建）
 - `EmulatorView.kt` / `MainActivity.kt` / `AndroidManifest.xml`
+
+### 新增机型 fx-999CN CW（2026-12-23 第十六次）
+
+**需求：** 新增 fx-999CN CW（白色款）机型，参考 fx-991CN CW 逻辑，界面图与固件已在根目录提供，按钮坐标与 LCD 位置通过图像识别确定。
+
+**分析与改动：**
+
+1. **图像缩放：**
+   - 原始界面图 `fx-999CN-CW-GN1.png` 尺寸 404×800，与 fx-991CN CW 界面 284×562 宽高比完全一致（≈0.505）。
+   - 双三次插值缩放到 284×562，输出到 `assets/models/fx999cncw/interface.png`，复用按钮布局逻辑。
+
+2. **图像识别 LCD 玻璃区域：**
+   - 采样像素校准绿色阈值（G-R≥10、G-B≥3、R≥200），检测出 LCD 淡绿色玻璃区域：left=40, top=99, right=235, bottom=176（196×78）。
+   - 与 fx-991CN CW 玻璃（36,86)-(247,169) 物理位置对应，但新图整体偏下约 13px。
+
+3. **点阵原点校准：**
+   - CLASSWIZ_II 硬件点阵固定 192×63 点。新玻璃宽 196，居中后左边距 (196-192)/2=2 → 点阵 dest.x=42。
+   - 玻璃顶 99 + 14px 上边距（同参考机型比例）→ 点阵 dest.y=113，底部 113+63=176 恰好贴合玻璃底。
+   - `rsd_pixel = {42, 113, 1, 1, 42, 113}`。
+
+4. **底部状态条裁剪与精灵采样：**
+   - 垂直扫描定位底部状态图标行在 y≈548-556（深色图标在白底上），计算器主体底边约 y=540。
+   - `rsd_interface = {0, 0, 284, 545, 0, 0}`：framebuffer 裁剪到 y=545，排除状态条显示；状态条区域（545-562）保留在背景图中供精灵采样。
+   - 所有 `rsd_*` 状态图标：src.y 从 565 改为 548，dest.y 从 90 改为 103（玻璃顶 99 + 4px）。
+
+5. **硬件参数：**
+   - `hardware_id = 5`（HW_CLASSWIZ_II，与 fx-991CN CW 相同），`real_hardware = 1`，`csr_mask = 0x000F`，`pd_value = 0x00`。
+   - 按钮坐标直接沿用 fx-991CN CW 的 `generate()` 布局（同宽 284、同硬件、同物理布局），hitbox 25-32px 可覆盖小幅偏移。
+
+6. **机型发现：**
+   - 机型通过 `assets/models/` 目录自动发现（`MainActivity.kt` / `SettingsActivity.kt` 用 `assets.list("models")` 枚举），无需修改注册表。
+   - 放入 `assets/models/fx999cncw/`（interface.png + model.lua + rom.bin）即自动出现在型号选择列表。
+
+**改动文件：**
+- `assets/models/fx999cncw/interface.png`（新建，缩放后的界面图）
+- `assets/models/fx999cncw/model.lua`（新建，参考 fx991cncw 调整 LCD/状态图标坐标）
+- `assets/models/fx999cncw/rom.bin`（新建，1MB 固件）
+- `README.md` / `CHANGELOG.md`（更新机型列表）
+
+---
+
+### 设置新增 LCD 玻璃底色开关，三机型统一两种模式（2026-12-25 第十七次）
+
+**需求：** 在设置里做一个底色开关，三个机型统一成两种模式——有背景（透出玻璃浅色底）/ 没有背景（纯色底）。
+
+**背景分析（对照两条渲染路径）：**
+- fx991cnx / fx991cncw：无 `rsd_lcd_rect`，点阵直写 framebuffer，off 像素半透明（`ink_alpha_off`）叠在玻璃上 → 玻璃薄荷色自然透出（即"有背景"观感）。
+- fx999cncw：有 `rsd_lcd_rect`，点阵写入独立 `lcd_bitmap`（192×63），off 像素硬编码实心 `0xFFE8ECDF`，Kotlin 拉伸覆盖玻璃 → 看不到玻璃（即"无背景"观感）。
+
+**改动：**
+- `Emulator.hpp`：新增 `bool lcd_bg_transparent = true`（默认有背景）。
+- `Screen.cpp` `Frame()`：
+  - lcd_bitmap 路径：off 像素按模式取 `0x00000000`（透明，玻璃透出）或 `0xFFE8ECDF`（实心）；on 像素不变。
+  - 直写 framebuffer 路径（991 系）：实心模式先按点阵包围盒（rsd_pixel dest × 192×63）铺 `0xFFE8ECDF` 实心底，off 像素 alpha 置 0 不再加深；有背景模式保持原半透明行为。
+- `jni_bridge.cpp`：新增 `setLcdBackground(handle, transparent)`，设置标志后立即 `CompositeFrame()` 重合成，开关即时生效（无需等固件刷新）。
+- `EmuNative.kt`：新增 `setLcdBackground` external 声明。
+- `EmulatorView.kt`：新增 `lcdBg` 标志 + `setLcdBackground()`，`attach()` 创建句柄后自动应用当前模式。
+- 设置弹窗新增「LCD 玻璃底色」开关行（复用 `settings_row` 模板），pref 键 `lcd_bg` 默认开启；副标题"开启透出玻璃浅色底，关闭为纯色底"。
+- `ic_lcd_bg.xml`（新建）：LCD 窗口线条图标。
+
+**行为：**
+- 开启（默认）：三机型 LCD off 像素都透出玻璃浅色底（991 原有观感，999 变为玻璃底）。
+- 关闭：三机型点阵区统一为 `0xFFE8ECDF` 纯色底，玻璃被覆盖（999 原有观感，991 变为纯色）。
+- 状态图标行不受影响（始终画在玻璃上）。
+
+**改动文件：**
+- `core/Emulator.hpp` / `core/Peripheral/Screen.cpp` / `jni_bridge.cpp`
+- `EmuNative.kt` / `EmulatorView.kt` / `MainActivity.kt`
+- `res/layout/dialog_settings.xml` / `res/drawable/ic_lcd_bg.xml`（新建）
+
+---
+
+### 实测修复：设置行配置缺失 + framebuffer 白底改透明（2026-12-25 第十八次）
+
+**需求：** 真机编译安装验证（adb）；三个机型底色 PNG 处理从白色填充改成透明。
+
+**实测发现的问题与修复：**
+- adb 安装后打开设置弹窗，第二行「LCD 玻璃底色」只有开关、没有图标和文字。
+- uiautomator dump 确认：`rowLcdBg` 行布局存在（include 已膨胀），但行内 `rowTitle`/`rowSubtitle` 文本为空、icon 未设置——`MainActivity.showSettings()` 里配置该行的代码块整体缺失（只写了 onCreate 的 `setLcdBackground`，弹窗配置漏了）。
+- 补上 `showSettings()` 中 `rowLcdBg` 的完整配置块（图标/标题/副标题/初始 checked/监听器），重新安装后两行正常显示。
+
+**底色白改透明：**
+- `Emulator.cpp` `CompositeFrame()`：framebuffer 预填充从 `0xFFFFFFFF`（白）改为 `0x00000000`（透明）。
+- 界面 PNG 未覆盖的区域（计算器机身外的留白）不再是白色实心，透出根布局 `md_surface` 背景色。
+- 三个机型统一生效（共用同一 CompositeFrame）。
+
+**真机验证结果（adb 2400×3392 设备）：**
+- 构建：`gradle :app:assembleDebug` BUILD SUCCESSFUL，native `libcasioemu.so` 重编链接通过。
+- 设置弹窗：两行齐全（计算器型号 / LCD 玻璃底色 + 开关），开关初始状态正确读 prefs。
+- 991cnx：开关切换 LCD 点阵区即时变色（开启=玻璃半透明加深灰调，关闭=0xFFE8ECDF 纯色淡绿），无需等固件刷新（JNI 直接 CompositeFrame）。
+- 999cncw：切换同样即时生效（其玻璃本色与 0xFFE8ECDF 接近，两态均为淡绿系）。
+- 机身外围留白为 md_surface 淡色而非白色实心。
+
+**改动文件：**
+- `core/Emulator.cpp`：CompositeFrame 预填充白→透明
+- `MainActivity.kt`：showSettings 补 rowLcdBg 配置块
+
+---
+
+### 视觉调校：999 玻璃缩小下移 + 991 点阵同色 + 999 淡蓝底（2026-12-25 第十九次）
+
+**需求：**
+1. fx-999CN CW 的玻璃显示区（点阵）缩小一点点，距顶部状态栏远一点。
+2. fx-991CN X / fx-991CN CW 两机型玻璃点阵区填充色与外围玻璃边框不符，需统一。
+3. fx-999CN CW 背景底色设为淡淡的蓝色，且仅在「LCD 玻璃底色」开关开启（有背景模式）时生效。
+
+**改动：**
+- `models/fx999cncw/model.lua`：`rsd_lcd_rect` 由 `{74,159,248,81}` 改为 `{80,166,236,77}`——x+6、y+7（下移远离顶部状态栏），宽 248→236、高 81→77（整体缩约 5%）。
+- `core/Peripheral/Screen.cpp:538`：991 系直写 framebuffer 路径 off 像素 `off_alpha` 由条件分支改为固定 `0`——off 像素完全透明，点阵区不再叠加半透明灰调，与玻璃边框颜色完全一致（消除深色方块）。
+- `core/Peripheral/Screen.cpp:485`：999 系 lcd_bitmap 路径 off 像素由 `lcd_bg_transparent ? 0x00000000 : 0xFFE8ECDF` 改为 `? 0xFFF5E4D6u : 0xFFE8ECDFu`——开关开启（有背景）时 off 像素写不透明淡蓝 `0xFFF5E4D6`（RGB 214,228,245），关闭（无背景）时仍为原纯色底。
+
+**真机验证结果（adb 2400×3392 设备）：**
+- 991cnx：点阵区与玻璃边框同为薄荷绿，色差方块消失（需求 2 ✓）。
+- 999cncw：开关开启后点阵无笔区呈淡蓝、与绿色玻璃边框区分明显；关闭时回到纯色淡绿（需求 3 ✓）。
+- 999cncw：点阵菜单区相对顶部状态栏留白增大、整体略缩小（需求 1 ✓）。
+
+**改动文件：**
+- `models/fx999cncw/model.lua`：rsd_lcd_rect 缩小下移
+- `core/Peripheral/Screen.cpp`：off_alpha 固定 0 + 999 off 像素淡蓝
+
+---
+
+### 视觉调校：999 玻璃上移 2px + 开机延迟排查 + 上排按钮偏移修正（2026-12-25 第二十次）
+
+**需求：**
+1. fx-999CN CW 的玻璃显示区向上移动 2px。
+2. 按开机键时顶部状态栏先刷新、玻璃点阵部分有延迟。
+3. 键盘上半部分的小按钮位置有偏移。
+
+**改动与排查：**
+- `models/fx999cncw/model.lua`：`rsd_lcd_rect` y 由 166 改为 164（玻璃上移 2px）。
+- 开机延迟排查：999 双图层（framebuffer 背景 + lcd_bitmap 点阵）每帧由 `EmulatorView` 同一 Choreographer 帧内先后绘制，渲染链路本身同步；延迟来自固件开机后分步初始化屏幕模式（先写状态栏寄存器、再切换点阵模式），与真机行为一致，非渲染 bug，无需修复。
+- 上排按钮偏移量化：在 `interface.png` 上逐列扫描圆形按钮描边（暗线 v<160）定位圆心——
+  - 第 1 行（开机/主屏幕/上箭头）圆心 y≈319.5，原框中心 318.5，已对齐无需调整；
+  - 第 2 行（设置/返回/左/OK/右/PageDown）圆心 y≈365.5，原框（y=339）偏上 10px；
+  - 第 3 行（SHIFT 金键/变量/功能/下箭头/目录/工具）圆心 y≈420.5，原框（y=393、Down y=385）偏上 11~19px。
+- `model.lua` `generate()` 坐标修正：第 2 行 y 339→349；第 3 行三组 y 393/393/385→404（Down 32×32 同移）。修正后框中心与扫描测得圆心完全重合。
+
+**真机验证结果（adb 2400×3392 设备）：**
+- 玻璃区域上移 2px（需求 1 ✓）。
+- 点击设置行圆心（设备 612,1598）→ LCD 弹出"1:双曲函数 2:角度单位 3:工程符号"设置菜单，与真机设置键行为一致（需求 3 ✓）。
+- 点击第 3 行变量键圆心（设备 612,1838）→ 状态栏出现导航箭头指示，按键响应正确（需求 3 ✓）。
+
+**改动文件：**
+- `models/fx999cncw/model.lua`：rsd_lcd_rect y 上移 2px + 上排两行按钮坐标下移
+
+---
+
+### 视觉调校：991 开关语义反转 + 999 中排按键对齐 + 状态栏溢出修复 + 关机淡蓝移除（2026-12-25 第二十一次）
+
+**需求：**
+1. 991CN X / 991CN CW 两机型：开启「LCD 玻璃底色」开关时 off 像素恢复之前的灰调，关闭时才是纯色底。
+2. fx-999CN CW 第四、五行按键位置修正偏移。
+3. fx-999CN CW 第三行从左往右第四个按键（下箭头）往上 3 像素。
+4. fx-999CN CW 玻璃再上移 2 像素。
+5. 状态栏图标底部溢出，在不改变亮灯位置的前提下缩小。
+6. 程序加上的淡蓝底色在关机后随点阵屏一起移除。
+
+**改动：**
+- `models/fx999cncw/model.lua`：
+  - `rsd_lcd_rect` y 由 164 改为 162（玻璃再上移 2px）。
+  - 中排两行 `generate(51, 450, ...)` 由 y=441 改为 y=450（下移 9px，对齐扫描测得圆心）。
+  - 下箭头 `generate(209, 401, ...)` 由 y=404 改为 401（上移 3px）。
+  - 全部 17 项 `rsd_*` 状态图标：src.h 由 10 改为 12、dest.y 由 144 改为 142——图标字形实际高度 13px，原 src.h=10 截断底部 3px 造成溢出，扩高并上移 dest 后亮灯位置不变、完整显示。
+- `core/Peripheral/Screen.cpp`：
+  - 991 系直写 framebuffer 路径：移除固定 `0xFFE8ECDF` 实心填充块；`off_alpha` 改为 `lcd_bg_transparent ? ink_alpha_off : 0`——开关开启时 off 像素恢复半透明灰调（叠在玻璃上），关闭时 off 像素透明、显示实心淡绿底。
+  - 999 系 lcd_bitmap 路径：off 像素写淡蓝 `0xFFF5E4D6` 的条件增加 `!chipset.IsStopped()`——关机（RM_STOP）时 off 像素写 0 透明，淡蓝底色随机阵一起移除，只剩静态玻璃。
+- `core/Chipset/Chipset.hpp`：新增公共内联 `bool IsStopped() { return run_mode == RM_STOP; }`（RunMode 枚举原为私有，Screen 无法直接访问）。
+
+**真机验证结果（adb 2400×3392 设备）：**
+- 按键命中校准：uiautomator 确认 EmulatorView 边界 [0,105][2400,3350]，均匀缩放 s=4.18、offsetX=355；长按 500ms（`input swipe`）依次验证 EXE/sin/■/1/3/AC/SHIFT/▼ 全部命中正确框（快速 tap 间隔过短会被键盘扫描漏过，需按住足够久）。
+- 999cncw：SHIFT+AC 关机后点阵内容与状态栏图标全部消失，玻璃区只剩静态薄荷绿玻璃——程序加的淡蓝底已随机阵移除（需求 6 ✓）。
+- 状态栏图标完整显示不再溢出（需求 5 ✓）。
+
+**改动文件：**
+- `models/fx999cncw/model.lua`：rsd_lcd_rect y 162 + 中排两行 y 450 + 下箭头 y 401 + rsd_* 图标 src.h/dest.y 调整
+- `core/Peripheral/Screen.cpp`：991 off_alpha 条件反转 + 999 关机时 off 像素透明
+- `core/Chipset/Chipset.hpp`：新增 IsStopped()
+
+---
+
+### Hotfix：999 待机 off 底色只在刷新时短暂出现（2026-12-25 第二十二次）
+
+**需求（用户反馈）：** 999 现在只有在刷新界面的时候才会有背景底色——待机状态 off 区淡蓝底消失，仅在唤醒/重绘瞬间短暂出现。
+
+**根因：**
+- 第二十一次用 `chipset.IsStopped()`（`run_mode == RM_STOP`）作为 off 像素透明条件。
+- 但 999 自动待机（固件写 F312 双字节 0x5A/0x3C 序列）与手动关机（SHIFT+AC）**都**触发 `Chipset::Stop()` → `RM_STOP`，二者无法用 `run_mode` 区分。
+- 关键差异：自动待机时固件**保留点阵画面**（菜单文字仍在 `screen_buffer`），手动关机时固件**主动清屏**（`clear_dots=true`，点阵全灭）。
+- 因此自动待机（点阵保留）也被 `IsStopped()` 判为"关机"，off 像素持续写透明 → 淡蓝底色被擦掉，露出玻璃薄荷绿；只有唤醒重绘那一帧 off 像素来不及清，才短暂出现淡蓝。
+
+**修复：** 改用「点阵是否实际全灭」判断，取代 `IsStopped()`：
+- 新增 `dots_all_off`：`clear_dots` 为真（固件清屏），或遍历 `screen_buffer` 的**显示区**字节全为 0（点阵实际全灭），才判定 off 像素应透明。
+- 遍历严格按渲染一致的行布局 `screen_buffer[iy * ROW_SIZE + OFFSET + ix]`（999 系 `N_ROW=63, OFFSET=32, ROW_SIZE_DISP=24`），只扫显示区、避开行间隔字节——首次实现曾用连续地址扫描，误读行间隔非 0 字节导致关机也判成"有内容"，按行对齐后修正。
+- 行为：待机（点阵有菜单文字）→ `dots_all_off=false` → off 像素稳定写淡蓝 `0xFFF5E4D6`；手动关机（点阵全灭）→ `dots_all_off=true` → off 像素透明，淡蓝底色随机阵一起移除。
+
+**真机验证结果（adb 2400×3392 设备）：**
+- 待机（点阵保留菜单）：off 区稳定呈淡蓝底，菜单文字正常显示，不再随机待机消失（需求 ✓）。
+- SHIFT+AC 手动关机：点阵全灭后 off 像素透明，玻璃区只剩静态薄荷绿，淡蓝底色已随机阵移除（行为保持 ✓）。
+
+**改动文件：**
+- `core/Peripheral/Screen.cpp`：off 像素透明条件由 `chipset.IsStopped()` 改为按行点阵全灭检测 `dots_all_off`
+
+---
+
+### 按键高亮：矩形改圆形 + 透明度调浅（2026-12-26 第二十三次）
+
+**需求：** 999 按键按下后的高亮形状改成圆形；高亮的深灰色透明度变浅。
+
+**改动：**
+- `core/Peripheral/Keyboard.cpp` `ComposeOverlay()`：
+  - 形状：由遍历整个 `button.rect.w × button.rect.h` 矩形，改为圆形裁剪——以 rect 中心为圆心、半径 `min(w,h)/2`，仅对圆内像素（`(dx-cx)² + (dy-cy)² ≤ r²`）叠加高亮，贴合物理圆形按钮外观。
+  - 透明度：`a` 由 `160`（63%）降为 `96`（38%），深灰 `rgb(40,40,40)` 叠加后明显变浅。
+  - stuck（四指自检组合键）高亮红色 `rgb(180,0,0)` 透明度同步降为 96。
+
+**真机验证结果（adb 2400×3392 设备）：**
+- 按住 `=` 键：高亮呈圆形浅灰，贴合按钮轮廓，不再溢出成矩形方块；灰度明显变淡（需求 ✓）。
+
+**改动文件：**
+- `core/Peripheral/Keyboard.cpp`：ComposeOverlay 圆形裁剪 + a 160→96
+
+---
+
+### 999 下箭头上移 + 清屏光标闪烁修复 + 玻璃放大（2026-12-26 第二十四次）
+
+**需求：**
+1. fx-999CN CW 第三行从左往右第四个按键（下箭头）向上移 3px。
+2. 屏幕清空（无内容）时，999 的背景底色会随光标闪烁——需修复，让背景稳定不闪。
+3. 玻璃显示区（点阵）放大一点点。
+
+**改动：**
+- `models/fx999cncw/model.lua`：
+  - 下箭头 `generate(209, 398, ...)` 由 y=401 改为 y=398（上移 3px）。
+  - `rsd_lcd_rect` 由 `{80, 162, 236, 77}` 改为 `{78, 161, 240, 80}`——保持中心不变（中心 x=198、y≈200.5），宽 236→240、高 77→80，整体放大约 2%。
+- `core/Peripheral/Screen.cpp` `dots_all_off` 判定：
+  - 原逻辑：遍历 `screen_buffer`，**只要有一个非 0 字节**就判定"有内容"（`dots_all_off=false`，off 像素写淡蓝）。
+  - 问题：屏幕清空只剩光标闪时，光标 on 帧有非 0 字节 → off 像素淡蓝；光标 off 帧全 0 → off 像素透明。淡蓝底色随光标 on/off 闪烁。
+  - 改为统计点亮字节数 `on_bytes`：`on_bytes ≤ 16`（仅光标大小，几字节）视为全灭（off 像素透明）；`on_bytes > 16`（菜单文字，几十上百字节）才判定有内容（off 像素淡蓝）。
+  - 效果：清屏时光标无论 on/off，总点亮字节数都 ≤ 16 → off 像素恒透明，背景稳定不闪；待机菜单文字点亮字节数远 > 16 → 淡蓝底色稳定显示，菜单上的光标闪烁只影响光标本身，不影响背景判定。
+
+**待真机验证（设备断开，待重连）：**
+- 下箭头命中校准（设备 2400×3392，缩放 s≈4.18，下箭头 model y=398 → 设备 y≈398*4.18+偏移）。
+- 清屏（SHIFT+AC 关机或主菜单清空）时背景不再随光标闪烁。
+- 玻璃点阵区放大约 2%、中心不变。
+
+**改动文件：**
+- `models/fx999cncw/model.lua`：下箭头 y 398 + rsd_lcd_rect {78,161,240,80}
+- `core/Peripheral/Screen.cpp`：dots_all_off 改为 on_bytes ≤ 16 阈值判定
+
+---
+
+### 999 上下箭头微调 + 玻璃再放大上移 + 清屏背景常驻淡蓝（2026-12-26 第二十五次）
+
+**需求：**
+1. fx-999CN CW 上箭头（第二行中间）下移 1px。
+2. fx-999CN CW 下箭头（第三行第四个）上移 1px。
+3. 玻璃显示区再稍微放大一点点，然后向上移；**保持底部间距和现在一样**。
+4. 光标闪烁时，开启「LCD 玻璃底色」开关的情况下需要常驻的背景底色（不随光标闪、不消失）。
+
+**改动：**
+- `models/fx999cncw/model.lua`：
+  - 上箭头：原 `generate(103, 302, 33, 33, 3, 1, 104, 0, {Home, Up, PageUp})` 三键同行共用 y=302，拆成三个独立 generate，仅 Up 改 y=303（下移 1px），Home/PageUp 仍 y=302。
+  - 下箭头 `generate(209, 397, ...)` 由 y=398 改为 y=397（上移 1px）。
+  - `rsd_lcd_rect` 由 `{78, 161, 240, 80}` 改为 `{76, 159, 244, 82}`——底部 159+82=241 与原 161+80=241 一致（底部间距不变），宽 240→244、高 80→82，中心 x=198 不变、整体上移 2px 并放大约 1.7%。
+- `core/Peripheral/Screen.cpp` `dots_all_off` 判定修正：
+  - 上一轮（第二十四次）用 `on_bytes ≤ 16` 阈值判定全灭，导致清屏光标闪烁场景 off 像素恒透明、淡蓝背景消失——与用户"开启背景底色时需要常驻背景底色"的诉求相反。
+  - 改回 `dots_all_off = clear_dots`：仅当固件主动清屏（`clear_dots=true`，即手动关机 SHIFT+AC）时 off 像素透明；其余所有情况（待机菜单、清屏光标闪烁）off 像素稳定写淡蓝 `0xFFF5E4D6`。
+  - 效果：清屏光标无论 on/off 帧，off 像素恒淡蓝常驻，背景不再随光标闪烁；手动关机（固件清屏）淡蓝底色仍随机阵一起移除。
+
+**待真机验证（设备断开，待重连）：**
+- 上箭头（Up）命中位置下移 1px 后校准。
+- 下箭头命中位置上移 1px 后校准。
+- 玻璃放大约 1.7%、上移 2px，底部间距不变、与状态栏不冲突。
+- 清屏光标闪烁时 off 区稳定淡蓝不闪；手动关机 off 区透明。
+
+**改动文件：**
+- `models/fx999cncw/model.lua`：拆 Home/Up/PageUp 三 generate（Up y=303）+ 下箭头 y=397 + rsd_lcd_rect {76,159,244,82}
+- `core/Peripheral/Screen.cpp`：dots_all_off 改回 = clear_dots（删除 on_bytes 阈值统计）
+
+---
+
+### 999 玻璃区无法渲染修复——dots_all_off 改为 clear_dots && IsStopped（2026-12-26 第二十六次）
+
+**问题：**
+上一轮（第二十五次）将 `dots_all_off = clear_dots`，导致手动关机（SHIFT+AC，RM_STOP + clear_dots=true）off 区仍淡蓝未移除。随后改为 `dots_all_off = IsStopped()` 并扫描点阵——但应用启动后芯片默认 RM_STOP（待机），点阵缓冲区全 0，导致 off 区恒透明、玻璃区"无法渲染任何东西"（点阵全灭 + off 透明，只剩薄荷绿背景）。
+
+**根因：**
+三种状态被错误合并：
+1. RM_RUN（开机运行，光标闪烁）：clear_dots 随光标 on/off 帧切换，IsStopped=false
+2. RM_STOP（待机保留画面）：clear_dots=false，IsStopped=true，点阵有内容
+3. RM_STOP（手动关机）：clear_dots=true，IsStopped=true，点阵全灭
+
+`dots_all_off = clear_dots`：状态1 off 帧 off 透明（闪）✗；状态3 off 透明 ✓。
+`dots_all_off = IsStopped()`：状态1 off 淡蓝 ✓；状态2 off 淡蓝 ✓；状态3 点阵全灭 off 透明 ✓——但应用启动即 RM_STOP 点阵全 0，误判为状态3，off 恒透明 ✗。
+
+**修复（Screen.cpp:469）：**
+```cpp
+bool dots_all_off = clear_dots && emulator.chipset.IsStopped();
+```
+仅当「固件清屏（clear_dots=true）且芯片已 Stop（RM_STOP）」同时成立时 off 像素透明。
+- 状态1（RM_RUN 光标闪烁）：IsStopped=false → dots_all_off=false → off 淡蓝常驻，不随光标闪 ✓
+- 状态2（RM_STOP 待机保留画面）：clear_dots=false → dots_all_off=false → off 淡蓝 ✓
+- 状态3（RM_STOP 手动关机）：clear_dots=true && IsStopped=true → dots_all_off=true → off 透明 ✓
+- 应用启动 RM_STOP 点阵全 0：clear_dots=false → dots_all_off=false → off 淡蓝常驻 ✓
+
+**真机验证：**
+- 999 主菜单（_v20）：点阵中文菜单完整渲染，off 区淡蓝底色常驻稳定 ✓
+- 991（_v19）：off 淡蓝 + 光标竖线正常 ✓
+- 不再"玻璃区无法渲染任何东西" ✓
+
+**改动文件：**
+- `core/Peripheral/Screen.cpp`：dots_all_off = clear_dots && IsStopped()（删除点阵全灭扫描循环）

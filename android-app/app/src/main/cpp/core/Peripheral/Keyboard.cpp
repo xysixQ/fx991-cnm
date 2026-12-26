@@ -178,18 +178,25 @@ int offset = emulator.hardware_id == HW_ES_PLUS ? 0 : emulator.hardware_id == HW
 			if (button.type != Button::BT_NONE && button.pressed)
 			{
 				uint8_t r = button.stuck ? 180 : 40;
-				uint8_t g = button.stuck ? 0 : 40;
-				uint8_t b = button.stuck ? 0 : 40;
-				uint8_t a = 160;
-				for (int dy = 0; dy < button.rect.h; ++dy)
+			uint8_t g = button.stuck ? 0 : 40;
+			uint8_t b = button.stuck ? 0 : 40;
+			uint8_t a = 96;
+			float cx = button.rect.w / 2.0f;
+			float cy = button.rect.h / 2.0f;
+			float radius = (button.rect.w < button.rect.h ? button.rect.w : button.rect.h) / 2.0f;
+			float r2 = radius * radius;
+			for (int dy = 0; dy < button.rect.h; ++dy)
+			{
+				int y = button.rect.y + dy;
+				if (y < 0) continue;
+				for (int dx = 0; dx < button.rect.w; ++dx)
 				{
-					int y = button.rect.y + dy;
-					if (y < 0) continue;
-					for (int dx = 0; dx < button.rect.w; ++dx)
-					{
-						int x = button.rect.x + dx;
-						if (x < 0) continue;
-						uint32_t &px = dst[y * stride + x];
+					float ddx = dx + 0.5f - cx;
+					float ddy = dy + 0.5f - cy;
+					if (ddx * ddx + ddy * ddy > r2) continue;
+					int x = button.rect.x + dx;
+					if (x < 0) continue;
+					uint32_t &px = dst[y * stride + x];
 						uint8_t dst_r = (px >> 16) & 0xFF;
 						uint8_t dst_g = (px >> 8) & 0xFF;
 						uint8_t dst_b = px & 0xFF;

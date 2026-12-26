@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
@@ -16,13 +17,17 @@ import kotlin.math.min
 class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
     private var handle = 0L
+    private var lcdBg = true
     private var bitmap: Bitmap? = null
+    private var lcdBitmap: Bitmap? = null
+    private var lcdRect: IntArray? = null
     private var scaleX = 1f
     private var scaleY = 1f
     private var offsetX = 0f
     private var offsetY = 0f
     private var lastFrameNs = 0L
     private val matrix = Matrix()
+    private val lcdMatrix = Matrix()
     private val activePointers = SparseArray<IntArray>()
 
     private val frameCallback = Choreographer.FrameCallback { doFrame() }
@@ -36,12 +41,25 @@ class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs
 
     fun isAttached(): Boolean = handle != 0L
 
+    fun setLcdBackground(transparent: Boolean) {
+        lcdBg = transparent
+        if (handle != 0L) EmuNative.setLcdBackground(handle, transparent)
+    }
+
     fun attach(modelPath: String) {
         release()
         handle = EmuNative.create(modelPath)
         if (handle == 0L) return
+        EmuNative.setLcdBackground(handle, lcdBg)
+        lcdBitmap = null
+        lcdRect = null
         val size = EmuNative.getSize(handle)
         bitmap = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888)
+        val lcdSize = EmuNative.getLcdSize(handle)
+        if (lcdSize != null && lcdSize[0] > 0 && lcdSize[1] > 0) {
+            lcdBitmap = Bitmap.createBitmap(lcdSize[0], lcdSize[1], Bitmap.Config.ARGB_8888)
+            lcdRect = EmuNative.getLcdRect(handle)
+        }
         requestLayout()
         lastFrameNs = System.nanoTime()
         Choreographer.getInstance().postFrameCallback(frameCallback)
@@ -55,6 +73,7 @@ class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs
         lastFrameNs = now
         EmuNative.step(handle, elapsed)
         EmuNative.render(handle, bmp)
+        lcdBitmap?.let { EmuNative.renderLcd(handle, it) }
         invalidate()
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
@@ -79,6 +98,16 @@ class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs
     override fun onDraw(canvas: Canvas) {
         val bmp = bitmap ?: return
         canvas.drawBitmap(bmp, matrix, null)
+        val lcd = lcdBitmap ?: return
+        val rect = lcdRect ?: return
+        val sx = offsetX + rect[0] * scaleX
+        val sy = offsetY + rect[1] * scaleY
+        val sw = rect[2] * scaleX
+        val sh = rect[3] * scaleY
+        val src = RectF(0f, 0f, lcd.width.toFloat(), lcd.height.toFloat())
+        val dst = RectF(sx, sy, sx + sw, sy + sh)
+        lcdMatrix.setRectToRect(src, dst, Matrix.ScaleToFit.FILL)
+        canvas.drawBitmap(lcd, lcdMatrix, null)
     }
 
     private fun toEmuCoords(x: Float, y: Float): IntArray {

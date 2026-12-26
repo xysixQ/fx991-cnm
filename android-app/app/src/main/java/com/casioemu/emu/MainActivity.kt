@@ -37,6 +37,7 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
         emuView = findViewById(R.id.emuView)
         findViewById<ImageButton>(R.id.btnSettings).setOnClickListener { showSettings() }
+        emuView.setLcdBackground(prefs.getBoolean("lcd_bg", true))
     }
 
     private fun currentModelName(): String =
@@ -60,6 +61,20 @@ class MainActivity : Activity() {
         rowModel.setOnClickListener {
             dialog.dismiss()
             showModelPicker()
+        }
+
+        val rowLcdBg = dialog.findViewById<LinearLayout>(R.id.rowLcdBg)!!
+        val rowLcdBgIcon = rowLcdBg.findViewById<ImageView>(R.id.rowIcon)
+        val rowLcdBgTitle = rowLcdBg.findViewById<TextView>(R.id.rowTitle)
+        val rowLcdBgSub = rowLcdBg.findViewById<TextView>(R.id.rowSubtitle)
+        val rowLcdBgSwitch = rowLcdBg.findViewById<MaterialSwitch>(R.id.rowSwitch)
+        rowLcdBgIcon.setImageResource(R.drawable.ic_lcd_bg)
+        rowLcdBgTitle.text = "LCD 玻璃底色"
+        rowLcdBgSub.text = "开启透出玻璃浅色底，关闭为纯色底"
+        rowLcdBgSwitch.isChecked = prefs.getBoolean("lcd_bg", true)
+        rowLcdBgSwitch.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("lcd_bg", checked).apply()
+            emuView.setLcdBackground(checked)
         }
 
         dialog.show()
@@ -157,7 +172,8 @@ class MainActivity : Activity() {
     private fun copyModelsFromAssets() {
         val modelsDir = File(filesDir, "models")
         val marker = File(modelsDir, ".copied")
-        if (marker.exists()) return
+        val stamp = packageManager.getPackageInfo(packageName, 0).lastUpdateTime.toString()
+        if (marker.exists() && marker.readText() == stamp) return
 
         modelsDir.mkdirs()
         val names = assets.list("models") ?: return
@@ -172,6 +188,6 @@ class MainActivity : Activity() {
                 }
             }
         }
-        marker.createNewFile()
+        marker.writeText(stamp)
     }
 }

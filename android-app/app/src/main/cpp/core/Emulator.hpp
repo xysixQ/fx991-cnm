@@ -52,6 +52,11 @@ namespace casioemu
 		int fb_width, fb_height;
 		SpriteInfo interface_background;
 
+		std::vector<uint32_t> lcd_bitmap;
+		int lcd_bitmap_w = 0, lcd_bitmap_h = 0;
+		int lcd_rect[4] = {0, 0, 0, 0};
+		bool lcd_bg_transparent = true;
+
 		void Tick();
 		void Step(unsigned int elapsed_ms);
 		void TouchPress(int x, int y);

@@ -161,12 +161,12 @@ namespace casioemu
 
 		static const SpriteBitmap sprite_bitmap[];
 		std::vector<SpriteInfo> sprite_info;
-		ColourInfo ink_colour;
-		float pixel_scale = 1.0f;
-		int lcd_rect[4] = {0, 0, 0, 0};
-		std::vector<uint8_t> lcd_tex;
+	ColourInfo ink_colour;
+	float pixel_scale = 1.0f;
+	int lcd_rect[4] = {0, 0, 0, 0};
+	std::vector<uint8_t> lcd_tex;
 
-		/**
+	/**
 		 * Similar to MMURegion::DefaultRead, but takes the pointer to the Screen
 		 * object as the userdata instead of the uint8_t member.
 		 */
@@ -431,6 +431,19 @@ namespace casioemu
 			break;
 
 		default:
+			if (emulator.hardware_id == HW_CLASSWIZ_II && lcd_rect[2] > 0)
+			{
+				const int tex_w = ROW_SIZE_DISP * 8;
+				const int tex_h = N_ROW;
+				if ((int)emulator.lcd_bitmap.size() != tex_w * tex_h)
+					emulator.lcd_bitmap.assign((size_t)tex_w * tex_h, 0);
+				else
+					memset(emulator.lcd_bitmap.data(), 0, tex_w * tex_h * sizeof(uint32_t));
+				emulator.lcd_bitmap_w = tex_w;
+				emulator.lcd_bitmap_h = tex_h;
+				for (int i = 0; i < 4; ++i)
+					emulator.lcd_rect[i] = lcd_rect[i];
+			}
 			return;
 		}
 
@@ -466,7 +479,6 @@ namespace casioemu
 			for (int i = 0; i < 4; ++i)
 				emulator.lcd_rect[i] = lcd_rect[i];
 			uint32_t *lcd = emulator.lcd_bitmap.data();
-		bool dots_all_off = clear_dots && emulator.chipset.IsStopped();
 		for (int iy = 0; iy != tex_h; ++iy)
 		{
 			for (int ix = 0; ix != ROW_SIZE_DISP; ++ix)
@@ -483,9 +495,7 @@ namespace casioemu
 						| ((uint32_t)ink_colour.g << 8)
 						| (uint32_t)ink_colour.r;
 				} else {
-				px = dots_all_off
-					? 0x00000000u
-					: (emulator.lcd_bg_transparent ? 0xFFF5E4D6u : 0xFFE8ECDFu);
+				px = emulator.lcd_bg_transparent ? 0xFFF5E4D6u : 0xFFE8ECDFu;
 			}
 					lcd[base + b] = px;
 					}

@@ -5,8 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.RectF
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.util.AttributeSet
 import android.util.SparseArray
 import android.view.Choreographer
@@ -15,6 +18,8 @@ import android.view.View
 import kotlin.math.min
 
 class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
+
+    private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
 
     private var handle = 0L
     private var lcdBg = true
@@ -116,6 +121,16 @@ class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs
         return intArrayOf(ex, ey)
     }
 
+    private fun vibrate() {
+        val v = vibrator ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            v.vibrate(VibrationEffect.createOneShot(40, 255))
+        } else {
+            @Suppress("DEPRECATION")
+            v.vibrate(40)
+        }
+    }
+
     private fun updateActivePointer(event: MotionEvent, index: Int) {
         val pid = event.getPointerId(index)
         val (ex, ey) = toEmuCoords(event.getX(index), event.getY(index))
@@ -147,12 +162,14 @@ class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs
                     updateActivePointer(event, i)
                 pushActivePointers()
                 scheduleRepeat()
+                vibrate()
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 cancelRepeat()
                 for (i in 0 until event.pointerCount)
                     updateActivePointer(event, i)
                 pushActivePointers()
+                vibrate()
             }
             MotionEvent.ACTION_MOVE -> {
                 cancelRepeat()

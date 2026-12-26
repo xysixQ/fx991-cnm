@@ -57,12 +57,12 @@ gradle :app:assembleDebug
 │   └── app/src/main/
 │       ├── cpp/              NDK 仿真核心 + JNI 桥接
 │       ├── java/com/casioemu/emu/   Kotlin UI
-│       └── assets/models/     fx991cnx / fx991cncw / fx999cncw 固件
-├── fx991cnx/                 fx-991CN X 反汇编与型号文件
-├── fx991cncw/                fx-991CN CW 反汇编与型号文件
-├── fx999cncw/                fx-999CN CW 反汇编与型号文件
-├── shots/                    开发截图
-└── CHANGELOG.md               开发修改日志
+│       └── assets/models/     fx991cnx / fx991cncw / fx999cncw 编译固件（interface.png / model.lua / rom.bin）
+├── dev/                     开发参考（编译资源副本 / 反汇编，不参与编译）
+│   ├── fx991cnx/            fx-991CN X 反汇编与型号文件
+│   ├── fx991cncw/           fx-991CN CW 反汇编与型号文件
+│   └── fx999cncw/           fx-999CN CW 编译资源副本与反汇编
+└── CHANGELOG.md              开发修改日志
 ```
 
 ## 致谢

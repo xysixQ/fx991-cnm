@@ -843,3 +843,145 @@ bool dots_all_off = clear_dots && emulator.chipset.IsStopped();
 
 **改动文件：**
 - `core/Peripheral/Screen.cpp`：dots_all_off = clear_dots && IsStopped()（删除点阵全灭扫描循环）
+
+---
+
+### 2026-12-26 第二十七次（关机底色 bug 修复 + 目录整理 + 按键震动）
+
+**需求：**
+1. 修 bug：999 关机之后依然会显示背景底色
+2. 设置按钮的位置往上移一点
+3. 999 的屏幕区域往左移动两个像素
+4. 给支持振动的手机添加按键震动
+5. 整理目录文件：3 个机型的文件不要散落在各处，反汇编等开发便利用文件放根目录分类文件夹，编译需要的文件放一起
+6. 不提交 GitHub，先在本地进行
+
+**改动：**
+
+**1. 关机底色 bug 修复（Screen.cpp）**
+- 问题：`dots_all_off = clear_dots && IsStopped()` 在 999 手动关机后失效——固件关机后保持 screen_mode=5（clear_dots=false），点阵全灭但 dots_all_off=false → off 仍淡蓝
+- 根因：无法区分"应用启动 RM_STOP 点阵全 0"（期望 off 淡蓝常驻）和"手动关机 RM_STOP 点阵全灭"（期望 off 透明）
+- 修复：加成员变量 `ever_had_dots`，当点阵有内容时置 true
+  ```cpp
+  bool dots_all_off = false;
+  if (emulator.chipset.IsStopped()) {
+      int on_bytes = 0;
+      for (...) if (screen_buffer[...] != 0) on_bytes = 1;
+      if (on_bytes > 0) ever_had_dots = true;
+      dots_all_off = ever_had_dots && (on_bytes == 0);
+  }
+  ```
+- 四种场景：
+  - RM_RUN 光标闪烁：dots_all_off=false → off 淡蓝常驻 ✓
+  - RM_STOP 待机点阵保留：ever_had_dots=true, on_bytes>0 → off 淡蓝 ✓
+  - RM_STOP 手动关机点阵全灭：ever_had_dots=true, on_bytes=0 → off 透明 ✓
+  - 应用启动 RM_STOP 点阵全 0：ever_had_dots=false → off 淡蓝常驻 ✓
+
+**2. 设置按钮上移（activity_main.xml）**
+- `btnSettings` marginTop 48dp → 32dp
+
+**3. 999 屏幕区域左移 2px（model.lua）**
+- `rsd_lcd_rect` x 76 → 74（宽高不变，保持底部间距）
+
+**4. 按键震动（EmulatorView.kt + AndroidManifest.xml）**
+- AndroidManifest 加 `VIBRATE` 权限
+- EmulatorView 加 `vibrator` 成员 + `vibrate()` 方法（20ms 短震，兼容 API 24+）
+- ACTION_DOWN 时调用 `vibrate()`
+
+**5. 目录整理**
+- 根目录 `fx991cncw/`、`fx991cnx/`（反汇编/ROM 候选等开发参考）git mv 到 `dev/`
+- 编译资源保持在 `android-app/app/src/main/assets/models/`（3 机型 interface.png / model.lua / rom.bin）
+- README 目录结构更新：`dev/` 说明为"开发参考，不参与编译"
+
+**改动文件：**
+- `core/Peripheral/Screen.cpp`：ever_had_dots 成员 + dots_all_off 逻辑重写
+- `res/layout/activity_main.xml`：btnSettings marginTop 48dp→32dp
+- `assets/models/fx999cncw/model.lua`：rsd_lcd_rect x 76→74
+- `java/com/casioemu/emu/EmulatorView.kt`：Vibrator 接入 + ACTION_DOWN 短震
+- `AndroidManifest.xml`：VIBRATE 权限
+- `README.md`：目录结构更新
+- `dev/fx991cncw/`、`dev/fx991cnx/`：git mv 自根目录
+
+**未提交 GitHub**（按用户要求本地验证后再推）
+
+---
+
+### 2026-12-26 第二十八次（off 恒淡蓝修光标闪烁 regression + 震动加强 + dev 文档）
+
+**需求：**
+1. 999 又回到背景跟着光标闪了（regression，需修复）
+2. 玻璃区向右移动 1 像素
+3. 设置按钮再向上移动 5 像素
+4. 震动强度加强
+5. 一个手指按上去时，另一个手指按下也要有震动（多点触控）
+6. dev/ 文件夹写详细开发文档（项目结构 + 开发流程 + 安全守则），确保接手后能立刻开发，不损坏现有文件
+
+**改动：**
+
+**1. off 像素恒淡蓝（修光标闪烁 regression）**
+- 问题：第二十七次的 ever_had_dots 逻辑在待机清屏光标闪烁时，RM_STOP + 光标 on 帧（点阵有光标字节）→ off 淡蓝；off 帧（点阵全 0）→ off 透明。off 跟着光标 on/off 闪。
+- 根因：ever_had_dots=true 后，待机清屏时光标闪烁导致 on_bytes 在 0/非0 间切换，dots_all_off 随之切换 → off 闪烁。
+- 修复：彻底简化——off 像素**恒淡蓝**（`0xFFF5E4D6`，lcd_bg_transparent 时），删除 dots_all_off / ever_had_dots 逻辑。
+  ```cpp
+  px = emulator.lcd_bg_transparent ? 0xFFF5E4D6u : 0xFFE8ECDFu;
+  ```
+- 效果：无论 RM_RUN / RM_STOP / 光标 on/off，off 区恒淡蓝常驻，绝不闪烁。
+- 代价：手动关机后 off 仍淡蓝（不再透明）——可接受，因为关机后点阵全灭，玻璃底色在真实计算器上也是玻璃色。
+
+**2. 玻璃区右移 1px（model.lua）**
+- `rsd_lcd_rect` x 74 → 75（宽高不变）
+
+**3. 设置按钮再上移 5px（activity_main.xml）**
+- `btnSettings` marginTop 32dp → 27dp
+
+**4. 震动加强（EmulatorView.kt）**
+- `createOneShot(20, DEFAULT_AMPLITUDE)` → `createOneShot(40, 255)`（时长 20ms→40ms，振幅默认→最大 255）
+- API < 26：`vibrate(40)`
+
+**5. 多点触控震动（EmulatorView.kt）**
+- `ACTION_POINTER_DOWN` 分支加 `vibrate()`（原来只有 ACTION_DOWN 震动）
+
+**6. dev/DEVGUIDE.md 开发文档**
+- 新建 `dev/DEVGUIDE.md`，面向 AI Agent / 开发助手
+- 内容：项目结构、不可删除文件红线表、构建流程、关键模块说明（Screen/EmulatorView/model.lua/StandbyControl）、常见任务操作指南、工作守则、已知坑
+- 确保接手后能立即开发，不损坏 rom.bin / model.lua / 反汇编文件
+
+**改动文件：**
+- `core/Peripheral/Screen.cpp`：删除 dots_all_off / ever_had_dots，off 恒淡蓝
+- `assets/models/fx999cncw/model.lua`：rsd_lcd_rect x 74→75
+- `res/layout/activity_main.xml`：btnSettings marginTop 32dp→27dp
+- `java/com/casioemu/emu/EmulatorView.kt`：vibrate() 加强 + ACTION_POINTER_DOWN 震动
+- `dev/DEVGUIDE.md`：新建开发文档
+
+**未提交 GitHub**（本地验证后再推）
+
+---
+
+### 2026-12-26 关机底色修复 + dev 目录整理 + 999 反汇编
+
+**1. 999 关机底色 bug 修复**（Screen.cpp:435）
+- 根因：999 手动关机时 StandbyControl 写 `screen_mode=0x03`，但 switch 只处理 case 4/5/6，case 3 走 default 直接 return，lcd_bitmap 保持上一帧 off 淡蓝不更新
+- 修复：default 分支（screen_mode=3 关机）清空 lcd_bitmap 全透明（memset 0），透出玻璃底色
+- 自动待机只写 SBYCON 不改 screen_mode（保持 5），这是待机/关机的区分点
+
+**2. dev/ 目录整理**
+- `dev/DEVGUIDE.md` → `dev/Dev_guide_for AI.md`（重命名）
+- 新建 `dev/fx999cncw/`：复制 interface.png / model.lua / rom.bin 作为编译资源副本
+- 删除 `dev/fx991cncw/` 下 3 个错误的中间产物：rom_candidate.bin / rom_extracted.bin / rom_fw0297.bin（偏移错误，仅最终 rom.bin 正确）
+- 保留 `dev/fx991cnx/mem-spans.txt`（RAM 地址映射表，逆向调试用）
+
+**3. 999 反汇编文件**（dev/fx999cncw/_disas.txt）
+- 生成 522432 行 / 25MB，格式与 991 _disas.txt 一致
+- nX-U8 指令编码：MOV=0x0 / ADD=0x1 / AND=0x2 / ADDC=0x6 / B=0xF000
+- 其余指令标记 Unrecognized command（与原 991 覆盖度相同）
+
+**4. 文档同步**
+- `dev/Dev_guide_for AI.md`：dev/ 三机型完整文件清单
+- `README.md`：dev/ 加 fx999cncw/ 条目
+
+**改动文件：**
+- `core/Peripheral/Screen.cpp`：default 分支清空 lcd_bitmap
+- `dev/fx999cncw/`：新建目录 + 编译资源副本 + _disas.txt
+- `dev/fx991cncw/`：删除 3 个错误 bin
+- `dev/Dev_guide_for AI.md`：重命名 + 目录结构更新
+- `README.md`：dev/ 结构更新

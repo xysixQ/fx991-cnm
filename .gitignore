@@ -33,3 +33,8 @@ glasstop.png
 /rom.bin
 /rom_*.bin
 /CASIO-999-CNCW-*.exe
+
+# 本地敏感文件（不提交）
+/weather
+/android-app/keystore.jks
+/android-app/keystore.properties

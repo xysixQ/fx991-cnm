@@ -29,10 +29,23 @@ android {
             jniLibs.srcDirs = ['src/main/jniLibs']
         }
     }
+    signingConfigs {
+        release {
+            def ksFile = rootProject.file("keystore.properties")
+            def ks = new Properties()
+            if (ksFile.exists()) {
+                ks.load(new FileInputStream(ksFile))
+            }
+            storeFile file(ks.getProperty("storeFile", "../keystore.jks"))
+            storePassword ks.getProperty("storePassword", System.getenv("KS_STORE_PASSWORD"))
+            keyAlias ks.getProperty("keyAlias", System.getenv("KS_KEY_ALIAS"))
+            keyPassword ks.getProperty("keyPassword", System.getenv("KS_KEY_PASSWORD"))
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
         }
     }
     compileOptions {

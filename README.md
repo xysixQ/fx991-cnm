@@ -6,28 +6,29 @@
 **fx-991CN X**  
 **fx-991CN CW**  
 **fx-999CN CW**  
-未来可能支持（在吃大饼）：
+
+未来可能支持（在吃大饼）：  
 **fx-991CN CW II**  
 **fx-82ES PLUS**  
 **...**  
 
-本项目由桌面端 [CasioEmuNeo](https://github.com/Kei-Tharp/CasioEmuNeo) 逆向移植而来，将其基于 SDL 的仿真核心剥离并迁移至 Android NDK，Kotlin 层通过 JNI 桥接驱动原生 View 渲染。————AI写的
+本项目由桌面端 [CasioEmuNeo](https://github.com/Kei-Tharp/CasioEmuNeo) 逆向移植而来，将其基于 SDL 的仿真核心剥离并迁移至 Android NDK，Kotlin 层通过 JNI 桥接驱动原生 View 渲染。——AI写的
 
 ## 架构（这个也是AI写的）
 
 ```
 ┌─────────────────────────────────────────┐
 │  Kotlin (UI)                            │
-│  ├─ MainActivity / 设置弹窗 / 型号选择   │
-│  └─ EmulatorView (Choreographer 帧循环)   │
+│  ├─ MainActivity / 设置弹窗 / 型号选择    │
+│  └─ EmulatorView (Choreographer 帧循环)  │
 └──────────────┬──────────────────────────┘
                │ JNI
 ┌──────────────▼──────────────────────────┐
-│  C++ 仿真核心 (NDK)                     │
-│  ├─ nX-U8 指令集 CPU                    │
-│  ├─ MMU / 中断控制器                    │
-│  ├─ 外设模型 (键盘矩阵 / LCD / 定时器)   │
-│  └─ Lua 5.3.6 型号配置脚本              │
+│  C++ 仿真核心 (NDK)                      │
+│  ├─ nX-U8 指令集 CPU                     │
+│  ├─ MMU / 中断控制器                     │
+│  ├─ 外设模型 (键盘矩阵 / LCD / 定时器)    │
+│  └─ Lua 5.3.6 型号配置脚本               │
 └─────────────────────────────────────────┘
 ```
 
@@ -46,7 +47,7 @@
 
 ## 构建
 
-环境要求：Android Studio（或命令行 Gradle），NDK 27.2.12479018，CMake 3.22.1。
+环境要求：Android Studio（或命令行 Gradle），NDK 27.2.12479018，CMake 3.22.1。  
 本机使用Gradle 8.9
 
 ```bash
@@ -77,6 +78,10 @@ gradle :app:assembleDebug
 └── CHANGELOG.md              开发修改日志
 ```
 
+## 开发  
+
+如果你使用ai进行开发，请务必先让ai阅读/dev下的Dev_guide_for_AI.md，里面有项目总览和开发注意事项。  
+
 ## 致谢
 
 - 仿真核心移植自 **CasioEmuNeo**（Kei-Tharp）
@@ -87,3 +92,41 @@ gradle :app:assembleDebug
 
 本项目仅供学习与研究用途。Casio、fx-991CN 为 Casio Computer Co., Ltd. 的注册商标，固件版权归原厂商所有。
 如侵权请联系本人删库。
+
+---
+
+# EN_VER
+
+This is a repository of a Casio calculator emulator on Android.  
+
+Now it supports:    
+**fx-991CN X**  
+**fx-991CN CW**  
+**fx-999CN CW**  
+
+May add support in the future:  
+**fx-991CN CW II**  
+**fx-82ES PLUS**  
+**...**  
+
+This project is based on Desktop version [CasioEmuNeo](https://github.com/Kei-Tharp/CasioEmuNeo) .  
+
+## FUNCTIONS
+
+- fx-991CN X / fx-991CN CW / fx-999CN CW Multi-model switching
+- multi-point touching with no block button ( you may add the app to Gaming mode list on some customized ROM to avoid calling system gesture )  
+- long press the arrow keys to move the cursor like the real calculator
+- freeze in the background state ( requires [Don't kill my app!](https://dontkillmyapp.com/))
+- vibration
+- MD 3 setting page
+- shortcuts of flashing 'an' and resetting interrupt
+- reserved Dump RAM method（ for debugging ），adding an entry button is the only thing to do when needed
+
+## DEVELOPPING  
+
+If you use AI to help you complete your program, please let your AI agent read Dev_guide_for_AI.md at /dev first, here is the guide, description of every file and developing notice point. THANKS.
+
+## COMPLAINTS
+
+? Author is an idiot that use AI to write CN version and complete EN version by herself.   
+? My cat is lying on the edge of my keyboard, so you may see some mistakes in the documents. This is normal. Please do **NOT** add new issue due to this or similar reason!

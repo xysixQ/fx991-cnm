@@ -86,9 +86,9 @@ namespace casioemu
 		keyboard->ReleaseAll();
 	}
 
-	void Chipset::TouchUpdate(const int *coords, int count)
+	bool Chipset::TouchUpdate(const int *coords, int count)
 	{
-		keyboard->UpdatePressed(coords, count);
+		return keyboard->UpdatePressed(coords, count);
 	}
 
 	void Chipset::DestructPeripherals()

@@ -8,10 +8,17 @@
 
 #include <lua.hpp>
 #include <cstring>
+#include <cstdio>
+#include <ctime>
 #include <android/log.h>
 
 #define LOG_TAG "CasioEmu-KB"
 #define KB_LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+
+static void RecordKeyEvent(uint8_t code, bool pressed)
+{
+    KB_LOGI("KEY %02X %s", code, pressed ? "DOWN" : "UP");
+}
 
 namespace casioemu
 {
@@ -173,6 +180,7 @@ int offset = emulator.hardware_id == HW_ES_PLUS ? 0 : emulator.hardware_id == HW
 
 	void Keyboard::ComposeOverlay(uint32_t *dst, int stride)
 	{
+		int hardware_id = emulator.GetModelInfo("hardware_id");
 		for (auto &button : buttons)
 		{
 			if (button.type != Button::BT_NONE && button.pressed)
@@ -181,20 +189,40 @@ int offset = emulator.hardware_id == HW_ES_PLUS ? 0 : emulator.hardware_id == HW
 			uint8_t g = button.stuck ? 0 : 40;
 			uint8_t b = button.stuck ? 0 : 40;
 			uint8_t a = 96;
-			float cx = button.rect.w / 2.0f;
-			float cy = button.rect.h / 2.0f;
-			float radius = (button.rect.w < button.rect.h ? button.rect.w : button.rect.h) / 2.0f;
-			float r2 = radius * radius;
-			for (int dy = 0; dy < button.rect.h; ++dy)
+			int bx = button.rect.x;
+			int by = button.rect.y;
+			int bw = button.rect.w;
+			int bh = button.rect.h;
+			if (hardware_id == 4 && button.rect.y >= 271 && button.rect.y <= 367)
 			{
-				int y = button.rect.y + dy;
+				bx += 2 + (button.rect.x - 29) * 3 / 190;
+			}
+			if (hardware_id == 4 && (button.rect.y == 224 || button.rect.y == 257))
+			{
+				bx += 2;
+			}
+			if (hardware_id == 4 && button.rect.y >= 303 && button.rect.y <= 367)
+			{
+				by += 2;
+			}
+			float cx = bw / 2.0f;
+			float cy = bh / 2.0f;
+			float radius = (bw < bh ? bw : bh) / 2.0f;
+			float r2 = radius * radius;
+			bool round_highlight = (hardware_id != 4) || (button.rect.y <= 223);
+			for (int dy = 0; dy < bh; ++dy)
+			{
+				int y = by + dy;
 				if (y < 0) continue;
-				for (int dx = 0; dx < button.rect.w; ++dx)
+				for (int dx = 0; dx < bw; ++dx)
 				{
-					float ddx = dx + 0.5f - cx;
-					float ddy = dy + 0.5f - cy;
-					if (ddx * ddx + ddy * ddy > r2) continue;
-					int x = button.rect.x + dx;
+					if (round_highlight)
+					{
+						float ddx = dx + 0.5f - cx;
+						float ddy = dy + 0.5f - cy;
+						if (ddx * ddx + ddy * ddy > r2) continue;
+					}
+					int x = bx + dx;
 					if (x < 0) continue;
 					uint32_t &px = dst[y * stride + x];
 						uint8_t dst_r = (px >> 16) & 0xFF;
@@ -225,7 +253,20 @@ int offset = emulator.hardware_id == HW_ES_PLUS ? 0 : emulator.hardware_id == HW
 		require_frame = true;
 
 		if (button.type == Button::BT_POWER && button.pressed && !old_pressed)
+		{
+			RecordKeyEvent(0xFF, true);
 			emulator.chipset.Reset();
+		}
+		else if (button.type == Button::BT_BUTTON && button.pressed != old_pressed)
+		{
+			int high4 = 0, low4 = 0;
+			uint16_t ko = button.ko_bit;
+			while (ko >>= 1) high4++;
+			uint16_t ki = button.ki_bit;
+			while (ki >>= 1) low4++;
+			uint8_t code = (uint8_t)((high4 << 4) | low4);
+			RecordKeyEvent(code, button.pressed);
+		}
 		if (button.type == Button::BT_BUTTON && button.pressed != old_pressed)
 		{
 			if (real_hardware)
@@ -244,6 +285,40 @@ int offset = emulator.hardware_id == HW_ES_PLUS ? 0 : emulator.hardware_id == HW
 					// This key is released. There might still be other keys being held.
 					has_input = keyboard_in_emu = keyboard_out_emu = 0;
 				}
+			}
+		}
+	}
+
+	void Keyboard::PressButtonByCode(uint8_t code, bool pressed)
+	{
+		size_t button_ix;
+		if (code == 0xFF)
+			button_ix = 63;
+		else
+			button_ix = ((code >> 1) & 0x38) | (code & 0x07);
+
+		if (button_ix >= 64)
+			return;
+		Button &button = buttons[button_ix];
+		if (button.type == Button::BT_NONE)
+			return;
+
+		RecordKeyEvent(code, pressed);
+
+		if (pressed)
+		{
+			PressButton(button, false);
+		}
+		else
+		{
+			button.pressed = false;
+			require_frame = true;
+			if (real_hardware)
+				RecalculateGhost();
+			else
+			{
+				has_input = keyboard_in_emu = keyboard_out_emu = 0;
+				RecalculateGhost();
 			}
 		}
 	}
@@ -376,7 +451,7 @@ int offset = emulator.hardware_id == HW_ES_PLUS ? 0 : emulator.hardware_id == HW
 	}
 }
 
-void Keyboard::UpdatePressed(const int *coords, int count)
+bool Keyboard::UpdatePressed(const int *coords, int count)
 {
 		bool should_press[64] = {false};
 
@@ -449,5 +524,6 @@ void Keyboard::UpdatePressed(const int *coords, int count)
 
 		if (power_pressed_now)
 			emulator.chipset.Reset();
-	}
+		return changed;
+}
 }

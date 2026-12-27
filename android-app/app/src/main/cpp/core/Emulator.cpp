@@ -163,9 +163,9 @@ namespace casioemu
 		chipset.TouchRelease();
 	}
 
-	void Emulator::TouchUpdate(const int *coords, int count)
+	bool Emulator::TouchUpdate(const int *coords, int count)
 	{
-		chipset.TouchUpdate(coords, count);
+		return chipset.TouchUpdate(coords, count);
 	}
 
 	bool Emulator::GetPaused()

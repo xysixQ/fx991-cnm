@@ -30,4 +30,18 @@
     <include
         android:id="@+id/rowLcdBg"
         layout="@layout/settings_row" />
+
+    <include
+        android:id="@+id/rowDebug"
+        layout="@layout/settings_row" />
+
+    <include
+        android:id="@+id/rowDump"
+        android:visibility="gone"
+        layout="@layout/settings_row" />
+
+    <include
+        android:id="@+id/rowInject"
+        android:visibility="gone"
+        layout="@layout/settings_row" />
 </LinearLayout>

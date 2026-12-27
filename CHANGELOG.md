@@ -985,3 +985,198 @@ bool dots_all_off = clear_dots && emulator.chipset.IsStopped();
 - `dev/fx991cncw/`：删除 3 个错误 bin
 - `dev/Dev_guide_for AI.md`：重命名 + 目录结构更新
 - `README.md`：dev/ 结构更新
+
+---
+
+### 2026-12-27 新增「复位中断」软件调试按钮
+
+**需求：** 主界面新增一个软件层面的圆形图标按钮，点击可直接触发芯片复位（等价于按开机键），用于复现/调试"全部初始化过程中按开机键进入异常"的场景。
+
+**思路：**
+- 不通过键盘矩阵 hitbox，直接把现成的 `Chipset::Reset()` 暴露为 JNI 方法——它就是开机键按下时执行的硬复位逻辑（清中断 SFR → 外设 Reset → `cpu.Reset()` → 置 `INT_RESET` → `run_mode=RM_RUN`）。
+- 仿真核心（Chipset/Keyboard/外设）零改动，仅在 JNI 桥接层新增一个入口。
+
+**改动：**
+- `jni_bridge.cpp`：新增 `Java_..._requestReset(handle)`，直接调 `emu->chipset.Reset()`（chipset 为 Emulator public 成员，Reset() 为 public 方法，无需改仿真核心）。
+- `EmuNative.kt`：新增 `external fun requestReset(handle: Long)`。
+- `EmulatorView.kt`：新增 `fun requestReset()`，判 `handle != 0L` 后转发（沿用 `setLcdBackground` 模式）。
+- `activity_main.xml`：新增 `btnReset` 圆形 IconButton，位置在齿轮下方靠右（`layout_gravity=top|end`，marginTop 84dp，marginEnd 16dp），图标 `ic_reset`（电源符号），contentDescription "复位中断"。
+- `MainActivity.kt`：onCreate 绑定 btnReset 点击 → `emuView.requestReset()` + Toast「已触发芯片复位」。
+- `ic_reset.xml`（新建 drawable）：24dp vector 电源符号图标，fillColor `#1D1B20`（与齿轮同色）。
+
+**行为：** 任意状态下点击该按钮 → 芯片立即硬复位（INT_RESET），与物理按开机键效果一致；Toast 提示已触发。用于一键复现"复位中断"异常入口，无需再走计算器设置菜单。
+
+**编译：** `build_native.ps1` 重编通过（仅已知的 -Wreturn-type / -Wstring-plus-int 警告）。
+
+**改动文件：**
+- `cpp/jni_bridge.cpp`：新增 requestReset JNI 方法
+- `java/com/casioemu/emu/EmuNative.kt`：新增 external requestReset
+- `java/com/casioemu/emu/EmulatorView.kt`：新增 requestReset() 转发
+- `java/com/casioemu/emu/MainActivity.kt`：btnReset 绑定 + Toast
+- `res/layout/activity_main.xml`：新增 btnReset 按钮
+- `res/drawable/ic_reset.xml`（新建）：电源符号 vector 图标
+
+---
+
+### 2026-12-27 一键刷 an 功能（三机型）+ 调试按钮体系 + native 库手动编译
+
+**需求：** 基于知乎《卡西欧计算器991CN-X-CW系列刷an教程》实现一键刷 an；调试按钮（复位中断 + 一键刷 an）只在开关打开时显示在首页；Dump RAM 按钮隐藏；按键高亮形状/偏移校准；震动只在按到物理按键时触发。
+
+---
+
+**1. 一键刷 an——内存注入方案（三机型适配）**
+
+**背景：** 之前通过按键序列模拟刷 an 不稳定，改为纯内存注入——直接向 BatteryBackedRAM 指定地址写 payload 字节序列。
+
+**调试过程（关键经验）：**
+- 991CNX 的 RAM 基址是 `0xD000`（不是 `0x9000`），输入区是 `0xD180`（来自 `dev/fx991cnx/mem-spans.txt`）——最初 dump/写入代码硬编码 `0x9000`，导致所有偏移错位、两次 dump 完全无差异。
+- 通过两次 dump 对比（空输入 vs 手动刷 an 成功后）定位真实 payload：
+  - **991CNX**：`FD 20 00 00 00 18`（紧凑格式，不需要元数据区）
+  - **991CNCW/999CNCW**：元数据 `0x924C` = `C8 1D 1A 19 1B 1A`，payload `0x9268` = `C8 FD 20 18 1B 1E`
+- 991CNX 刷 an **不需要进复位中断**，正常界面直接写 payload 即可。
+- 纯写内存不触发屏幕刷新——固件只在按键事件时重绘输入行。991CNX 写完 payload 后按一下 Left 方向键（0x26）踢屏，让固件重绘但不改变输入内容。
+
+**三机型流程：**
+- **991CNX**：写 `FD 20 00 00 00 18` 到 `0xD180` → 按 Left(0x26) 踢屏
+- **991CNCW/999CNCW**：注入 OK(0x17)+Reset 进复位中断 → 写元数据 `0x924C` → 写 payload `0x9268`+按 OK(0x60) → 删分数线清理按键序列(0x32/0x46/0x26)
+
+**改动文件：**
+- `jni_bridge.cpp`：新增 `writeInput(handle, addr, bytes, pressOk)`、`dumpRAM(handle, start, len, id)`
+- `EmuNative.kt` / `EmulatorView.kt`：对应声明与转发
+- `MainActivity.kt`：抽出 `startAnInject()` 方法，按机型分支执行
+
+---
+
+**2. 调试按钮体系——首页化 + 开关控制**
+
+**需求：** 复位中断按钮和一键刷 an 按钮只在设置开关打开时显示在首页，不放设置弹窗里。
+
+**改动：**
+- `activity_main.xml`：首页新增 `btnAn`（FrameLayout 组合：描边方框 ImageView + "an" TextView），位于 btnReset 下方（marginTop 140dp）
+- `btnAn` 图标：圆角描边方框（`ic_an_box.xml`）+ DejaVu Math TeX Gyre 字体的 "an" 文字（`res/font/dejavu_math_tex_gyre.ttf`）
+- `MainActivity.kt`：
+  - 调试开关（`debug_btn` pref）同时控制 `btnReset` 和 `btnAn` 两个按钮的显隐
+  - 设置弹窗里的「一键刷 an」行（rowInject）和「Dump RAM」行（rowDump）布局设为 `gone` 隐藏（代码保留，后续调试时可恢复）
+  - 首页按钮点击直接调用 `startAnInject()`
+
+---
+
+**3. 长按复位中断按钮——模拟手动按键序列**
+
+**需求：** 长按 400ms 弹出确认框，确认后自动播放手动按键序列进入复位中断。
+
+**按键序列（800ms 内完成）：**
+```
+Home(0x17) → OK(0x60) → Shift(0x06) → Up(0x37) → OK → Up → OK按-松 → OK按住+Reset → OK松
+```
+- 键码：Home=0x17, OK=0x60, Left Shift=0x06, Up=0x37, Reset=requestReset()
+- 每键按压 60ms、间隔 40ms，最后 OK 按住时同时发 Reset
+
+---
+
+**4. 屏幕不渲染问题修复（切 999 机型黑屏）**
+
+**根因：** `EmulatorView.doFrame()` 在 `handle==0` 时直接 return 且不再重新 post 帧回调——渲染循环永久死亡。`applyModel()` 先切换 `currentModel` 再 attach，attach 失败时状态不一致。
+
+**修复：**
+- `EmulatorView.kt` `doFrame()`：每帧开头**先 post 下一帧回调**，循环自我维持，只有 `pause()` 才停
+- `MainActivity.kt` `applyModel()`：attach 成功后才切 `currentModel`；失败时自动延迟重试 3 次（300ms 间隔），仍失败弹 Toast
+
+---
+
+**5. 震动修复——只在按到物理按键时震动**
+
+**根因：** 之前 ACTION_DOWN 无条件 `vibrate()`，点 LCD 空白处也震。native `touchUpdate` 返回 void，Kotlin 不知道是否命中按键。
+
+**修复（全链路改返回值）：**
+- `Keyboard::UpdatePressed()` 返回 `bool changed`（按键状态是否变化）
+- 透传链路：`Chipset::TouchUpdate` → `Emulator::TouchUpdate` → JNI `touchUpdate` 从 `void` 改为返回 `jint`（1=命中，0=未命中）
+- `EmuNative.kt`：`touchUpdate` 返回类型从 Unit 改 Int
+- `EmulatorView.kt`：`pushActivePointers()` 返回 `Boolean`，`ACTION_DOWN`/`ACTION_POINTER_DOWN` 只有命中才 `vibrate()`
+
+---
+
+**6. 991CNX 按键高亮形状与偏移校准**
+
+**高亮形状（ComposeOverlay）：**
+- 非 991CNX（hardware_id≠4）：全部圆形高亮（不变）
+- 991CNX 第一排 F1-F4（y==222）：圆形高亮
+- 991CNX 其余按钮：长方形高亮
+
+**高亮偏移修正（991CNX 专属，仅影响高亮绘制坐标，不影响命中检测）：**
+- 中间功能键区（y=271~367）：x 右移累积偏移 `bx += 2 + (x-29)*3/190`（列1右移2px，列6右移5px）
+- Up 方向键（y==224）/ Down 方向键（y==257）：x 右移 2px
+- 第三/四/五排功能键（y=303~367）：y 下移 2px
+
+---
+
+**7. 关键发现：native 库不自动编译**
+
+**问题：** `build.gradle` 没有配置 `externalNativeBuild`，APK 一直用 `jniLibs/arm64-v8a/libcasioemu.so` 里的**预编译 .so**。所有 C++ 代码修改（Keyboard.cpp、jni_bridge.cpp 等）gradle build 时不会重新编译，导致改动不生效。
+
+**手动编译流程：**
+```powershell
+$cmake = "e:\casioemu\android-sdk\cmake\3.22.1\bin\cmake.exe"
+$ndk = "e:\casioemu\android-sdk\ndk\27.2.12479018"
+$src = "e:\casioemu\android-app\app\src\main\cpp"
+$build = "e:\casioemu\android-app\app\build\native"
+& $cmake -B $build -S $src -G Ninja `
+  -DCMAKE_TOOLCHAIN_FILE="$ndk\build\cmake\android.toolchain.cmake" `
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24
+& $cmake --build $build
+Copy-Item "$build\libcasioemu.so" "e:\casioemu\android-app\app\src\main\jniLibs\arm64-v8a\libcasioemu.so" -Force
+```
+
+**⚠️ 以后改 C++ 代码后必须手动跑这个流程，再 gradle assembleDebug。**
+
+---
+
+### 2026-12-27 一键刷 an 图标 UI 迭代 + 设置/复位按钮位置微调
+
+**需求：** 一键刷 an 图标改成"方框 + an 文字"组合；设置图标增大并微调位置；复位中断按钮右移。
+
+**改动：**
+
+**1. 一键刷 an 图标（btnAn）从 ImageButton 改为 FrameLayout 组合**
+- 原来：`ImageButton` + vector 图标（手绘 an path），效果差
+- 现在：`FrameLayout`（48dp×48dp）内含：
+  - `ImageView`（`ic_an_box.xml`）：圆角描边正方形方框，strokeWidth 1.2，最终尺寸 10×10（viewport 24 系），圆角 1.0
+  - `TextView`：文字 "an"，DejaVu Math TeX Gyre 字体（`res/font/dejavu_math_tex_gyre.ttf`，从根目录 `DejaVuMathTeXGyre.ttf` 复制），13.5sp，bold，居中，`layout_marginTop=2dp`（文字视觉下移）
+- 文字不再斜体（去掉 `textStyle="italic"`），改粗体
+
+**2. 闪退修复（ClassCastException）**
+- 问题：btnAn 从 ImageButton 改成 FrameLayout 后，`MainActivity.kt` 仍用 `findViewById<ImageButton>(R.id.btnAn)` 强转 → 闪退
+- 修复：`MainActivity.kt` 三处 `ImageButton` 强转改为 `FrameLayout`，补 `import android.widget.FrameLayout`
+
+**3. 图标位置微调**
+- btnAn：`marginTop` 140dp → 152dp → 148dp（最终 148dp），`marginEnd` 16dp → 14dp（右移 2dp）
+- 方框尺寸迭代：大长方形 → 小长方形(6×6) → 12×12 → 9×9 → **10×10 正方形**（最终）
+- 字号迭代：13sp → 11sp → 13sp → 14sp → **13.5sp**（最终）
+
+**4. 设置齿轮图标（ic_gear）增大 + 位置微调**
+- vector 尺寸：24dp → 25dp → 27dp → **29dp**（viewport 保持 24 不变，渲染等比放大）
+- 位置：`marginTop` 27dp → 24dp → **21dp**（上移 6dp）；`marginEnd` 16dp → 13dp → **11dp**（右移 5dp）
+
+**5. 复位中断按钮（btnReset）右移**
+- `marginEnd` 16dp → 14dp（右移 2dp）
+
+**最终三个按钮垂直间距（marginTop / marginEnd）：**
+| 按钮 | marginTop | marginEnd |
+|------|-----------|-----------|
+| 设置齿轮 | 21dp | 11dp |
+| 复位中断 | 84dp | 14dp |
+| 刷 an | 148dp | 14dp |
+
+**改动文件：**
+- `res/layout/activity_main.xml`：btnAn FrameLayout 组合 + 三按钮 margin 微调
+- `res/drawable/ic_an_box.xml`（新建）：10×10 圆角描边正方形 vector
+- `res/drawable/ic_gear.xml`：vector 尺寸 24→29dp
+- `res/font/dejavu_math_tex_gyre.ttf`（新建）：DejaVu Math TeX Gyre 字体
+- `java/com/casioemu/emu/MainActivity.kt`：btnAn 强转类型 ImageButton→FrameLayout + import
+
+---
+
+**当前待办：**
+- [x] 991CNX 高亮偏移逐列微调（已按用户反馈调到 y=271~367 功能键区 + Up/Down 方向键 x 偏移 + 三排功能键 y 偏移）
+- [x] 一键刷 an 图标用 DejaVu Math TeX Gyre 字体（已接入 `res/font/`，真机显示效果待最终确认）
+- [ ] Dump RAM 按钮代码保留在 MainActivity.kt，布局隐藏在 dialog_settings.xml（后续开发调试时可恢复）

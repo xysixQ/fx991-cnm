@@ -61,7 +61,7 @@ namespace casioemu
 		void Step(unsigned int elapsed_ms);
 		void TouchPress(int x, int y);
 		void TouchRelease();
-		void TouchUpdate(const int *coords, int count);
+		bool TouchUpdate(const int *coords, int count);
 		void CompositeFrame();
 
 		bool GetPaused();

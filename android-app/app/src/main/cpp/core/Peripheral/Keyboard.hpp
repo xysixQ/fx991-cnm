@@ -47,9 +47,10 @@ namespace casioemu
 		void Tick();
 		void Frame();
 		void PressButton(Button& button, bool stick);
+		void PressButtonByCode(uint8_t code, bool pressed);
 		void PressAt(int x, int y, bool stick);
 		void ReleaseAll();
-		void UpdatePressed(const int *coords, int count);
+		bool UpdatePressed(const int *coords, int count);
 		void RecalculateKI();
 		void RecalculateGhost();
 		void ComposeOverlay(uint32_t *dst, int stride);

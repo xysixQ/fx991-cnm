@@ -51,6 +51,26 @@ class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs
         if (handle != 0L) EmuNative.setLcdBackground(handle, transparent)
     }
 
+    fun requestReset() {
+        if (handle != 0L) EmuNative.requestReset(handle)
+    }
+
+    fun injectKey(code: Int, pressed: Boolean) {
+        if (handle != 0L) EmuNative.injectKey(handle, code, pressed)
+    }
+
+    fun corruptRAMAndReset() {
+        if (handle != 0L) EmuNative.corruptRAMAndReset(handle)
+    }
+
+    fun dumpRAM(startMmu: Int, length: Int, dumpId: Int) {
+        if (handle != 0L) EmuNative.dumpRAM(handle, startMmu, length, dumpId)
+    }
+
+    fun writeInput(startMmu: Int, bytes: ByteArray, pressOk: Boolean) {
+        if (handle != 0L) EmuNative.writeInput(handle, startMmu, bytes, pressOk)
+    }
+
     fun attach(modelPath: String) {
         release()
         handle = EmuNative.create(modelPath)
@@ -71,6 +91,7 @@ class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs
     }
 
     private fun doFrame() {
+        Choreographer.getInstance().postFrameCallback(frameCallback)
         if (handle == 0L) return
         val bmp = bitmap ?: return
         val now = System.nanoTime()
@@ -80,7 +101,6 @@ class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs
         EmuNative.render(handle, bmp)
         lcdBitmap?.let { EmuNative.renderLcd(handle, it) }
         invalidate()
-        Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -137,11 +157,11 @@ class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs
         activePointers.put(pid, intArrayOf(ex, ey))
     }
 
-    private fun pushActivePointers() {
-        if (handle == 0L) return
+    private fun pushActivePointers(): Boolean {
+        if (handle == 0L) return false
         if (activePointers.size() == 0) {
             EmuNative.touchRelease(handle)
-            return
+            return false
         }
         val n = activePointers.size()
         val coords = IntArray(n * 2)
@@ -150,7 +170,7 @@ class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs
             coords[i * 2] = p[0]
             coords[i * 2 + 1] = p[1]
         }
-        EmuNative.touchUpdate(handle, coords, n)
+        return EmuNative.touchUpdate(handle, coords, n) != 0
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -160,16 +180,16 @@ class EmulatorView(context: Context, attrs: AttributeSet?) : View(context, attrs
                 activePointers.clear()
                 for (i in 0 until event.pointerCount)
                     updateActivePointer(event, i)
-                pushActivePointers()
+                val hit = pushActivePointers()
                 scheduleRepeat()
-                vibrate()
+                if (hit) vibrate()
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 cancelRepeat()
                 for (i in 0 until event.pointerCount)
                     updateActivePointer(event, i)
-                pushActivePointers()
-                vibrate()
+                val hit = pushActivePointers()
+                if (hit) vibrate()
             }
             MotionEvent.ACTION_MOVE -> {
                 cancelRepeat()

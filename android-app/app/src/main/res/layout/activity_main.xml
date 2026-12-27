@@ -16,9 +16,48 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_marginTop="27dp"
-        android:layout_marginEnd="16dp"
+        android:layout_marginTop="21dp"
+        android:layout_marginEnd="11dp"
         android:src="@drawable/ic_gear"
         android:tint="@color/md_onSurface"
         android:contentDescription="设置" />
+
+    <ImageButton
+        android:id="@+id/btnReset"
+        style="@style/Widget.Material3.Button.IconButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="84dp"
+        android:layout_marginEnd="14dp"
+        android:src="@drawable/icon_fwzd"
+        android:scaleType="centerInside"
+        android:adjustViewBounds="true"
+        android:contentDescription="复位中断" />
+
+    <FrameLayout
+        android:id="@+id/btnAn"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="148dp"
+        android:layout_marginEnd="14dp">
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/ic_an_box"
+            android:tint="@color/md_onSurface"
+            android:scaleType="fitCenter" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginTop="2dp"
+            android:text="an"
+            android:textColor="@color/md_onSurface"
+            android:textSize="13.5sp"
+            android:textStyle="bold"
+            android:fontFamily="@font/dejavu_math_tex_gyre"
+            android:includeFontPadding="false" />
+    </FrameLayout>
 </FrameLayout>

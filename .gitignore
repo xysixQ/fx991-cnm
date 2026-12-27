@@ -38,3 +38,8 @@ glasstop.png
 /weather
 /android-app/keystore.jks
 /android-app/keystore.properties
+
+# 根目录临时调试文件（不提交）
+/*.txt
+/*.ttf
+/icon_fwzd.png

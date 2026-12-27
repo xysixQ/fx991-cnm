@@ -1,10 +1,19 @@
 # fx991-cnm
 
-Android 平台的 Casio 科学计算器模拟器，支持 **fx-991CN X**、**fx-991CN CW** 与 **fx-999CN CW** 三款机型。
+适用于 Android 的 Casio 科学计算器模拟器。
 
-本项目由桌面端 [CasioEmuNeo](https://github.com/Kei-Tharp/CasioEmuNeo) 逆向移植而来，将其基于 SDL 的仿真核心剥离并迁移至 Android NDK，Kotlin 层通过 JNI 桥接驱动原生 View 渲染。
+目前支持的型号：  
+**fx-991CN X**  
+**fx-991CN CW**  
+**fx-999CN CW**  
+未来可能支持（在吃大饼）：
+**fx-991CN CW II**  
+**fx-82ES PLUS**  
+**...***  
 
-## 架构
+本项目由桌面端 [CasioEmuNeo](https://github.com/Kei-Tharp/CasioEmuNeo) 逆向移植而来，将其基于 SDL 的仿真核心剥离并迁移至 Android NDK，Kotlin 层通过 JNI 桥接驱动原生 View 渲染。————AI写的
+
+## 架构（这个也是AI写的）
 
 ```
 ┌─────────────────────────────────────────┐
@@ -22,19 +31,23 @@ Android 平台的 Casio 科学计算器模拟器，支持 **fx-991CN X**、**fx-
 └─────────────────────────────────────────┘
 ```
 
-仿真核心直接渲染至 RGBA 内存缓冲区，由 Kotlin 侧的自定义 `View` 合成显示。触摸输入采用"背景图 + 坐标命中检测"方案，支持多点触控，包括 SHIFT + AC + 7 + 电源四键组合进入自检模式。
+仿真核心直接渲染至 RGBA 内存缓冲区，由 Kotlin 侧的自定义 `View` 合成显示。触摸输入采用"背景图 + 坐标命中检测"方案，支持多点触控。程序目的在完全模拟真机操作，所以理论支持四键进自检以及刷an和复位中断/刷字等玩法，实际异常表现可能由于环境原因不如意，但基本操作仍可实现。
 
 ## 功能
 
-- fx-991CN X / fx-991CN CW / fx-999CN CW 多型号切换，可设为默认
-- 多点触控同步，无幽灵锁键
-- 长按按键自动重复（固件原生 repeat）
-- 退后台状态冻结，重进不重置
-- Material Design 3 设置界面
+- fx-991CN X / fx-991CN CW / fx-999CN CW 多型号切换
+- 多点触控同步，无锁键（部分系统需要自行寻找方法如添加至游戏模式列表来防止触发系统手势）
+- 长按方向键使用固件原生重复移动光标
+- 退后台状态冻结（需要系统不杀后台）
+- 按键震动
+- MD 3 设置界面
+- 包括刷an和复位中断等快捷功能
+- 预留 Dump RAM 方法（调试用），要使用仅需在界面添加一个按钮
 
 ## 构建
 
 环境要求：Android Studio（或命令行 Gradle），NDK 27.2.12479018，CMake 3.22.1。
+本机使用Gradle 8.9
 
 ```bash
 # 原生库
@@ -47,8 +60,7 @@ gradle :app:assembleDebug
 
 生成的 APK 位于 `app/build/outputs/apk/debug/`。
 
-- minSdk 24，targetSdk 36，arm64-v8a
-- 固件（`rom.bin`）与型号配置（`model.lua`）已内置在 `assets/models/` 中
+- minSdk 24，targetSdk 36，arm64-v8a 
 
 ## 目录结构
 
@@ -74,3 +86,4 @@ gradle :app:assembleDebug
 ## 许可
 
 本项目仅供学习与研究用途。Casio、fx-991CN 为 Casio Computer Co., Ltd. 的注册商标，固件版权归原厂商所有。
+如侵权请联系本人删库。

@@ -124,7 +124,7 @@ This project is based on Desktop version [CasioEmuNeo](https://github.com/Kei-Th
 
 ## DEVELOPPING  
 
-If you use AI to help you complete your program, please let your AI agent read Dev_guide_for_AI.md at /dev first, here is the guide, description of every file and developing notice point. THANKS.
+If you use AI to help you complete your program, please let your AI agent read Dev_guide_for_AI.md ( In Chinese ) at /dev first, here is the guide, description of every file and developing notice point. THANKS.
 
 ## COMPLAINTS
 

@@ -9,7 +9,7 @@
 未来可能支持（在吃大饼）：
 **fx-991CN CW II**  
 **fx-82ES PLUS**  
-**...***  
+**...**  
 
 本项目由桌面端 [CasioEmuNeo](https://github.com/Kei-Tharp/CasioEmuNeo) 逆向移植而来，将其基于 SDL 的仿真核心剥离并迁移至 Android NDK，Kotlin 层通过 JNI 桥接驱动原生 View 渲染。————AI写的
 
